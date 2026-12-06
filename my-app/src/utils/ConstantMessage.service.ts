@@ -164,6 +164,63 @@ export class ConstantMessageService {
       roleChangedTo: 'to',
       roleChangedNote:
         'What you can see and do in the Merchant Payment Application Management System changes with it, starting with your next request.',
+      applicationSubmittedSubject: 'New merchant application:',
+      applicationResubmittedSubject: 'Merchant application resubmitted:',
+      applicationSubmittedBody:
+        'A new merchant application has been submitted and sent for risk analysis.',
+      applicationResubmittedBody:
+        'A merchant application has been resubmitted and sent for risk analysis.',
+      applicationBusiness: 'Business',
+      applicationLegalName: 'Legal name',
+      applicationSubmission: 'Submission',
+      applicationSubmittedBy: 'Submitted by',
+      applicationSubmittedAt: 'Submitted at',
+      applicationNextStep:
+        'Once the risk analysis is complete, please assign a reviewer so the application can be reviewed.',
+      regards: 'Regards,',
+      riskPassedSubject: 'Risk check passed:',
+      riskNotPassedSubject: 'Risk check did not pass:',
+      riskPassedBody:
+        'The merchant application below has passed the automatic risk check.',
+      riskNotPassedBody:
+        'The merchant application below did not pass the automatic risk check.',
+      riskLevel: 'Risk level',
+      riskScore: 'score',
+      riskLevelUnavailable: 'not available',
+      riskReasons: 'Reasons',
+      riskReasonHighAverageTicket: 'Average ticket is above 500.00',
+      riskReasonHighMonthlyVolume:
+        'Expected monthly card volume is above 100,000.00',
+      riskReasonSoleProprietor: 'The business is a sole proprietorship',
+      riskReasonCheckFailed:
+        'The risk check could not be completed after every retry',
+      riskPassedNextStep:
+        'Please assign a reviewer, or review the application if it is already assigned to you.',
+      reviewerAssignedSubject: 'Merchant application assigned to you:',
+      reviewerAssignedBody:
+        'has assigned you to review the merchant application below.',
+      reviewerAssignedNextStep:
+        'Please review the application and record your decision: approve it, reject it or request more information.',
+      decidedBody: 'has reviewed your merchant application and',
+      decision: 'Decision',
+      reviewerNote: 'Reviewer note',
+      reviewedBy: 'Reviewed by',
+      approvedSubject: 'Merchant application approved:',
+      approvedAction: 'approved it.',
+      approvedLabel: 'Approved',
+      approvedNextStep: 'No further action is needed.',
+      rejectedSubject: 'Merchant application rejected:',
+      rejectedAction: 'rejected it.',
+      rejectedLabel: 'Rejected',
+      rejectedNextStep:
+        'The application is closed. Contact the reviewer if you have questions about the decision.',
+      infoRequestedSubject: 'More information needed for merchant application:',
+      infoRequestedAction: 'requested more information.',
+      infoRequestedLabel: 'More information requested',
+      infoRequestedNextStep:
+        'Please update the application with the requested information and submit it again.',
+      riskNotPassedNextStep:
+        'Please look into these reasons before deciding how to proceed with the application.',
       signature: 'Merchant Payment Application Management System',
     },
     healthCheck: {

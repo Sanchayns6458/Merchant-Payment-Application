@@ -1,3 +1,4 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -11,7 +12,11 @@ import { Permission } from '../src/permissions/entities/Permission.entity.js';
 import { Role } from '../src/roles/entities/Role.entity.js';
 import { RolePermission } from '../src/roles/entities/RolePermission.entity.js';
 import { User } from '../src/users/entities/User.entity.js';
-import type { RiskReviewJob } from '../src/merchant-applications/applicationJobs.js';
+import { QUEUES } from '../src/config/queue.config.js';
+import {
+  APPLICATION_JOBS,
+  type RiskReviewJob,
+} from '../src/merchant-applications/applicationJobs.js';
 import { FakeKybProvider } from '../worker/risk-review/FakeKybProvider.js';
 import { RiskReviewProcessor } from '../worker/risk-review/RiskReview.processor.js';
 import { resetTestDatabase, testDatabaseUrl } from './support/testDatabase.js';
@@ -26,6 +31,7 @@ const job = (data: RiskReviewJob, attemptsMade = 0) =>
 
 // The real processor against the test database; only the KYB provider is stubbed when a test needs it to fail
 describe('Risk review worker (e2e, real database)', () => {
+  const mailQueue = { add: vi.fn() };
   let dataSource: DataSource;
   let processor: RiskReviewProcessor;
   let provider: FakeKybProvider;
@@ -97,6 +103,10 @@ describe('Risk review worker (e2e, real database)', () => {
         RiskReviewProcessor,
         FakeKybProvider,
         { provide: ConfigService, useValue: { get: () => 0 } },
+        {
+          provide: getQueueToken(QUEUES.APPLICATION_MAIL),
+          useValue: mailQueue,
+        },
       ],
     }).compile();
     const app = await moduleRef.init();
@@ -119,7 +129,14 @@ describe('Risk review worker (e2e, real database)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    mailQueue.add.mockReset();
   });
+
+  const managerEmailsQueued = (id: string) =>
+    mailQueue.add.mock.calls.filter(
+      ([name, data]) =>
+        name === APPLICATION_JOBS.RISK_REVIEWED && data.applicationId === id,
+    );
 
   it('moves the application to IN_REVIEW with the risk level', async () => {
     const id = await submittedApplication();
@@ -282,6 +299,55 @@ describe('Risk review worker (e2e, real database)', () => {
       risk_status: 'PENDING',
     });
     expect(await auditActionsFor(id)).toEqual([]);
+  });
+
+  it('queues the manager email once the risk result is saved', async () => {
+    const id = await submittedApplication();
+
+    await processor.process(job({ applicationId: id, submissionNumber: 1 }));
+
+    expect(managerEmailsQueued(id)).toEqual([
+      [
+        APPLICATION_JOBS.RISK_REVIEWED,
+        { applicationId: id, submissionNumber: 1 },
+        { jobId: `application-risk-reviewed-${id}-1` },
+      ],
+    ]);
+  });
+
+  it('queues the manager email when the check fails every retry', async () => {
+    const id = await submittedApplication();
+
+    await processor.onFailed(
+      job({ applicationId: id, submissionNumber: 1 }, 5),
+    );
+
+    expect(managerEmailsQueued(id)).toHaveLength(1);
+  });
+
+  it('queues no manager email for an earlier failed attempt or a stale result', async () => {
+    const id = await submittedApplication();
+    await processor.onFailed(
+      job({ applicationId: id, submissionNumber: 1 }, 2),
+    );
+    const stale = await submittedApplication(2);
+    await processor.process(job({ applicationId: stale, submissionNumber: 1 }));
+
+    expect(managerEmailsQueued(id)).toEqual([]);
+    expect(managerEmailsQueued(stale)).toEqual([]);
+  });
+
+  it('keeps the risk result when the manager email cannot be queued', async () => {
+    const id = await submittedApplication();
+    mailQueue.add.mockRejectedValue(new Error('Connection is closed'));
+
+    await expect(
+      processor.process(job({ applicationId: id, submissionNumber: 1 })),
+    ).resolves.toEqual({ level: 'LOW' });
+    expect(await applicationRow(id)).toEqual({
+      status: 'IN_REVIEW',
+      risk_status: 'LOW',
+    });
   });
 
   it('skips an application that no longer exists', async () => {
