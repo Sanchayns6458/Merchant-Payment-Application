@@ -14,6 +14,7 @@ import { NotificationsModule } from '../../src/notifications/Notifications.modul
 import { PermissionsModule } from '../../src/permissions/Permissions.module.js';
 import { RolesModule } from '../../src/roles/Roles.module.js';
 import { UsersModule } from '../../src/users/Users.module.js';
+import { MerchantApplicationsModule } from '../../src/merchant-applications/MerchantApplications.module.js';
 import { configureApp } from '../../src/config/configureApp.js';
 import { testDatabaseUrl } from './testDatabase.js';
 import { TestGlobalsModule } from './TestGlobals.module.js';
@@ -48,6 +49,7 @@ export async function createTestApp() {
       RolesModule,
       UsersModule,
       AuthModule,
+      MerchantApplicationsModule,
     ],
   })
     .overrideModule(NotificationsModule)

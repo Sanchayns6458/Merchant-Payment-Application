@@ -25,9 +25,9 @@ import { configureApp } from '../src/config/configureApp.js';
 const { auth } = ConstantMessageService.messages;
 const PASSWORD = 'test-only-password';
 const GRANTS: Record<RoleName, PermissionHandle[]> = {
-  ADMIN: ['users.manage'],
-  REVIEWER: [],
-  SALES: [],
+  ADMIN: ['applications.manage', 'audit_logs.view_all', 'users.manage'],
+  REVIEWER: ['applications.review'],
+  SALES: ['applications.request'],
 };
 
 // Stands in for Postgres; the real queries are covered by running the migrations and seeder

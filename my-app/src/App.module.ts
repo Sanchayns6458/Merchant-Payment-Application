@@ -15,6 +15,7 @@ import { AuthModule } from './auth/Auth.module.js';
 import { UsersModule } from './users/Users.module.js';
 import { RolesModule } from './roles/Roles.module.js';
 import { PermissionsModule } from './permissions/Permissions.module.js';
+import { MerchantApplicationsModule } from './merchant-applications/MerchantApplications.module.js';
 
 // Global, so the providers it exports can be injected in every module
 @Global()
@@ -54,6 +55,7 @@ import { PermissionsModule } from './permissions/Permissions.module.js';
     PermissionsModule,
     RolesModule,
     UsersModule,
+    MerchantApplicationsModule,
     AuthModule,
   ],
   providers: [ConstantMessageService],

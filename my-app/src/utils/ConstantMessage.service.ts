@@ -58,6 +58,27 @@ export class ConstantMessageService {
         'Changing a status needs users.manage or users.status.manage',
       roleForbidden: 'Changing a role needs users.manage or users.role.manage',
     },
+    merchantApplications: {
+      tag: 'Merchant applications',
+      listSummary:
+        'List applications: all with applications.view_all, otherwise your own and those assigned to you',
+      viewSummary:
+        'Get one application: any with applications.view, otherwise your own or one assigned to you',
+      createSummary: 'Create a draft application',
+      updateSummary: 'Edit your draft or info-requested application',
+      deleteSummary: 'Delete your draft application',
+      listed: 'Applications fetched',
+      fetched: 'Application fetched',
+      created: 'Application created',
+      updated: 'Application updated',
+      deleted: 'Application deleted',
+      notFound: 'Application not found',
+      notEditable:
+        'Only a draft or an application waiting for more information can be edited',
+      notDeletable: 'Only a draft can be deleted',
+      noReadPermission:
+        'Reading applications needs applications.view_all, view, request or review',
+    },
     roles: {
       tag: 'Roles',
       listSummary: 'List roles with permission and user counts',
