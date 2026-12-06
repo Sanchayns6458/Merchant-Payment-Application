@@ -41,8 +41,8 @@ Node.js and Yarn are not needed on your machine; they run inside the container.
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/Sanchayns6458/nest-app.git
-   cd nest-app
+   git clone https://github.com/Sanchayns6458/Merchant-Payment-Application.git
+   cd Merchant-Payment-Application
    ```
 
 2. **Create the env file**

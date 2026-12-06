@@ -21,15 +21,28 @@ const PERMISSIONS: [handle: string, name: string][] = [
   ['users.update', 'Edit user'],
   ['users.status.manage', 'Activate or deactivate users'],
   ['users.role.manage', 'Assign roles to users'],
+  ['applications.manage', 'Manage merchant applications'],
+  ['applications.view_all', 'List all merchant applications'],
+  ['applications.view', 'View any merchant application'],
+  ['applications.request', 'Request merchant applications'],
+  ['applications.assign.reviewer', 'Assign a reviewer to an application'],
+  ['applications.review', 'Review assigned applications'],
+  ['audit_logs.view_all', 'View audit logs'],
 ];
 
 // Each <area>.manage covers its whole area; users.manage also covers users.status.manage.
 // To move users.manage to a future SUPER_ADMIN: drop it here (the seeder only adds) and delete ADMIN's row.
 // users.manage also comes from the CreatePermissions migration; listing it keeps ADMIN's grants in one place.
 const ROLE_GRANTS: Record<RoleName, PermissionHandle[]> = {
-  ADMIN: ['roles.manage', 'permissions.manage', 'users.manage'],
-  REVIEWER: [],
-  SALES: [],
+  ADMIN: [
+    'roles.manage',
+    'permissions.manage',
+    'users.manage',
+    'applications.manage',
+    'audit_logs.view_all',
+  ],
+  REVIEWER: ['applications.review'],
+  SALES: ['applications.request'],
 };
 const grantPairs = Object.entries(ROLE_GRANTS).flatMap(([role, handles]) =>
   handles.map((handle) => [role, handle]),
