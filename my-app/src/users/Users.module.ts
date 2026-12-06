@@ -1,15 +1,16 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Permission } from '../permissions/entities/Permission.entity.js';
-import { Role } from '../roles/entities/Role.entity.js';
-import { RolePermission } from '../roles/entities/RolePermission.entity.js';
+import { NotificationsModule } from '../notifications/Notifications.module.js';
+import { RolesModule } from '../roles/Roles.module.js';
 import { User } from './entities/User.entity.js';
+import { UsersController } from './Users.controller.js';
 import { UsersRepository } from './Users.repository.js';
+import { UsersService } from './Users.service.js';
 
-// Sign-in loads a user with their role and its permissions, so the whole graph is registered
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Role, RolePermission, Permission])],
-  providers: [UsersRepository],
+  imports: [TypeOrmModule.forFeature([User]), RolesModule, NotificationsModule],
+  controllers: [UsersController],
+  providers: [UsersRepository, UsersService],
   exports: [UsersRepository],
 })
 export class UsersModule {}

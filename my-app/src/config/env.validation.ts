@@ -26,6 +26,9 @@ export const envSchema = z.object({
 
   // Where people sign in; used in the invite email
   APP_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
+
+  // Share of fake KYB calls that fail (0 to 1), to see retries locally; 0 in tests
+  RISK_PROVIDER_FAILURE_RATE: z.coerce.number().min(0).max(1).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;
