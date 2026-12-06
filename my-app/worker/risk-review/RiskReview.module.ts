@@ -25,7 +25,11 @@ import { RiskReviewProcessor } from './RiskReview.processor.js';
       RolePermission,
       Permission,
     ]),
-    BullModule.registerQueue({ name: QUEUES.RISK_REVIEW }),
+    BullModule.registerQueue(
+      { name: QUEUES.RISK_REVIEW },
+      // the worker queues the risk result email for the application-mail processor
+      { name: QUEUES.APPLICATION_MAIL },
+    ),
     AuditLogsModule,
   ],
   providers: [RiskReviewProcessor, FakeKybProvider],

@@ -5,7 +5,12 @@ import { ApplicationJobs } from './ApplicationJobs.service.js';
 
 // Producer side only: the processors live in worker/, so the API never takes jobs off a queue
 @Module({
-  imports: [BullModule.registerQueue({ name: QUEUES.RISK_REVIEW })],
+  imports: [
+    BullModule.registerQueue(
+      { name: QUEUES.RISK_REVIEW },
+      { name: QUEUES.APPLICATION_MAIL },
+    ),
+  ],
   providers: [ApplicationJobs],
   exports: [ApplicationJobs],
 })

@@ -157,38 +157,41 @@ export class MerchantApplicationsService {
   }
 
   async submit(actor: AuthUser, id: string) {
-    await this.dataSource.transaction(async (manager) => {
-      // the row lock makes a second, simultaneous submit wait and then see SUBMITTED
-      const application = await this.applicationsRepository.lockOwn(
-        manager,
-        id,
-        actor.id,
-      );
-      if (!application) throw new NotFoundException(this.messages.notFound);
-      if (!EDITABLE.includes(application.status)) {
-        throw new ConflictException(this.messages.notSubmittable);
-      }
-      const submissionNumber = application.submissionNumber + 1;
-      await this.applicationsRepository.update(manager, id, {
-        status: ApplicationStatus.Submitted,
-        riskStatus: RiskStatus.Pending,
-        submissionNumber,
-      });
-      await this.audit.record(manager, {
-        action: 'application.submitted',
-        auditable: ['merchant_application', id],
-        actorId: actor.id,
-        metadata: { submissionNumber, fromStatus: application.status },
-      });
-      // queued before commit: if Redis is down the submit rolls back. A job that
-      // runs before the commit lands sees the old number and retries.
-      try {
-        await this.jobs.riskReview(id, submissionNumber);
-      } catch {
-        throw new ServiceUnavailableException(this.messages.queueUnavailable);
-      }
-      return submissionNumber;
-    });
+    const submissionNumber = await this.dataSource.transaction(
+      async (manager) => {
+        // the row lock makes a second, simultaneous submit wait and then see SUBMITTED
+        const application = await this.applicationsRepository.lockOwn(
+          manager,
+          id,
+          actor.id,
+        );
+        if (!application) throw new NotFoundException(this.messages.notFound);
+        if (!EDITABLE.includes(application.status)) {
+          throw new ConflictException(this.messages.notSubmittable);
+        }
+        const submissionNumber = application.submissionNumber + 1;
+        await this.applicationsRepository.update(manager, id, {
+          status: ApplicationStatus.Submitted,
+          riskStatus: RiskStatus.Pending,
+          submissionNumber,
+        });
+        await this.audit.record(manager, {
+          action: 'application.submitted',
+          auditable: ['merchant_application', id],
+          actorId: actor.id,
+          metadata: { submissionNumber, fromStatus: application.status },
+        });
+        // queued before commit: if Redis is down the submit rolls back. A job that
+        // runs before the commit lands sees the old number and retries.
+        try {
+          await this.jobs.riskReview(id, submissionNumber);
+        } catch {
+          throw new ServiceUnavailableException(this.messages.queueUnavailable);
+        }
+        return submissionNumber;
+      },
+    );
+    await this.jobs.submitted(id, submissionNumber, actor.id);
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
   }
 
@@ -230,6 +233,7 @@ export class MerchantApplicationsService {
         },
       });
     });
+    await this.jobs.reviewerAssigned(id, reviewerId, actor.id);
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
   }
 
@@ -248,7 +252,7 @@ export class MerchantApplicationsService {
     if (application.assignedReviewerId !== actor.id) {
       throw new ForbiddenException(this.messages.notAssignedReviewer);
     }
-    await this.dataSource.transaction(async (manager) => {
+    const decisionId = await this.dataSource.transaction(async (manager) => {
       const decisionId = await this.applicationsRepository.decide(
         manager,
         id,
@@ -271,6 +275,7 @@ export class MerchantApplicationsService {
       });
       return decisionId;
     });
+    await this.jobs.decided(id, decisionId);
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
   }
 

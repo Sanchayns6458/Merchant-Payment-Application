@@ -234,7 +234,7 @@ describe('Merchant applications (e2e, real database)', () => {
     const submit = (token: string, id: string) =>
       as(token).post(`${BASE}/${id}/submissions`);
 
-    it('submits a draft and queues one risk review', async () => {
+    it('submits a draft, queues one risk review and one manager email', async () => {
       const id = await createAs(sales.token);
 
       const res = await submit(sales.token, id).expect(202);
@@ -248,6 +248,11 @@ describe('Merchant applications (e2e, real database)', () => {
       expect(
         jobs.riskReviews.filter((job) => job.applicationId === id),
       ).toEqual([{ applicationId: id, submissionNumber: 1 }]);
+      expect(
+        jobs.submittedMails.filter((job) => job.applicationId === id),
+      ).toEqual([
+        { applicationId: id, submissionNumber: 1, submittedById: sales.id },
+      ]);
       const trail = await auditFor(id);
       expect(trail.at(-1)).toMatchObject({
         action: 'application.submitted',
@@ -313,6 +318,9 @@ describe('Merchant applications (e2e, real database)', () => {
       expect((await auditFor(id)).map((row) => row.action)).toEqual([
         'application.created',
       ]);
+      expect(jobs.submittedMails.some((job) => job.applicationId === id)).toBe(
+        false,
+      );
     });
   });
 
@@ -363,6 +371,47 @@ describe('Merchant applications (e2e, real database)', () => {
 
       await assign(sales.token, id, reviewer.id).expect(403);
       await assign(reviewer.token, id, reviewer.id).expect(403);
+    });
+
+    it('emails the reviewer when they are assigned', async () => {
+      const id = await inReview(null);
+
+      await assign(admin.token, id, reviewer.id).expect(200);
+      await assign(admin.token, id, secondReviewer.id).expect(200);
+
+      expect(
+        jobs.reviewerAssignedMails.filter((mail) => mail.applicationId === id),
+      ).toEqual([
+        { applicationId: id, reviewerId: reviewer.id, assignedById: admin.id },
+        {
+          applicationId: id,
+          reviewerId: secondReviewer.id,
+          assignedById: admin.id,
+        },
+      ]);
+    });
+
+    it('emails the creator once a decision is recorded, and never for a refused one', async () => {
+      const id = await inReview(reviewer.id);
+      await decide(secondReviewer.token, id, { decision: 'APPROVED' }).expect(
+        404,
+      );
+      expect(
+        jobs.decidedMails.filter((mail) => mail.applicationId === id),
+      ).toEqual([]);
+
+      await decide(reviewer.token, id, {
+        decision: 'INFO_REQUESTED',
+        note: 'Upload proof of address',
+      }).expect(201);
+
+      const [{ id: decisionId }] = await dataSource.query<{ id: string }[]>(
+        `SELECT "id" FROM "application_decisions" WHERE "application_id" = $1`,
+        [id],
+      );
+      expect(
+        jobs.decidedMails.filter((mail) => mail.applicationId === id),
+      ).toEqual([{ applicationId: id, decisionId }]);
     });
 
     it('refuses a reviewer without applications.review or with an inactive account', async () => {
