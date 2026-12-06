@@ -6,6 +6,8 @@ import { redisConfig } from './redis.config.js';
 export const QUEUES = {
   RISK_REVIEW: 'risk-review',
   MAIL: 'mail',
+  // its own queue, so UserMailProcessor never picks up an application email
+  APPLICATION_MAIL: 'application-mail',
 } as const;
 
 export const queueConfig = (

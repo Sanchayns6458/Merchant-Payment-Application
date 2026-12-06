@@ -22,6 +22,11 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import {
+  AuditLogPageResponseDto,
+  type AuditLogsQueryDto,
+  auditLogsQuerySchema,
+} from '../audit-logs/dto/AuditLog.dto.js';
 import { RequirePermission } from '../auth/RequirePermission.decorator.js';
 import type { AuthUser } from '../users/Users.repository.js';
 import { ApiErrors } from '../utils/ApiErrors.decorator.js';
@@ -32,6 +37,8 @@ import {
   assignReviewerSchema,
   type CreateApplicationDto,
   createApplicationSchema,
+  type DecideApplicationDto,
+  decideApplicationSchema,
   type ListApplicationsQueryDto,
   listApplicationsQuerySchema,
   MerchantApplicationDetailResponseDto,
@@ -175,6 +182,58 @@ export class MerchantApplicationsController {
       status: true,
       message: messages.reviewerAssigned,
       data: toApplicationDto(application),
+    };
+  }
+
+  @Post(':id/decisions')
+  @RequirePermission('applications.review')
+  @ApiOperation({ summary: messages.decideSummary })
+  @ApiCreatedResponse({ type: MerchantApplicationResponseDto })
+  @ApiErrors(
+    [400, `note: ${messages.noteRequired}`],
+    [403, messages.notAssignedReviewer],
+    [404, messages.notFound],
+    [409, messages.invalidTransition],
+  )
+  async decide(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: decideApplicationSchema }) body: DecideApplicationDto,
+  ): Promise<MerchantApplicationResponseDto> {
+    const application = await this.applicationsService.decide(actor, id, body);
+    return {
+      status: true,
+      message: messages.decided,
+      data: toApplicationDto(application),
+    };
+  }
+
+  @Get(':id/audit-logs')
+  @RequirePermission('audit_logs.view_all')
+  @ApiOperation({ summary: messages.auditSummary })
+  @ApiOkResponse({ type: AuditLogPageResponseDto })
+  async auditTrail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query({ schema: auditLogsQuerySchema }) query: AuditLogsQueryDto,
+  ): Promise<AuditLogPageResponseDto> {
+    const { items, meta } = await this.applicationsService.auditTrail(
+      id,
+      query,
+    );
+    return {
+      status: true,
+      message: messages.auditListed,
+      data: items.map((row) => ({
+        id: row.id,
+        actorId: row.actorId,
+        actorType: row.actorType,
+        action: row.action,
+        auditableType: row.auditableType,
+        auditableId: row.auditableId,
+        metadata: row.metadata,
+        createdAt: row.createdAt,
+      })),
+      meta,
     };
   }
 

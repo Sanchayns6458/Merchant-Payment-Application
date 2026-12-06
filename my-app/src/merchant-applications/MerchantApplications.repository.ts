@@ -1,12 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { EntityManager, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  ApplicationDecision,
+  type DecisionType,
+} from './entities/ApplicationDecision.entity.js';
 import type {
   CreateApplicationDto,
   ListApplicationsQueryDto,
   UpdateApplicationDto,
 } from './dto/MerchantApplication.dto.js';
-import { MerchantApplication } from './entities/MerchantApplication.entity.js';
+import {
+  ApplicationStatus,
+  MerchantApplication,
+} from './entities/MerchantApplication.entity.js';
 
 // 'all', or the caller's own rows and/or the rows assigned to them.
 // A row matches when either id matches; null leaves that side out.
@@ -65,6 +72,34 @@ export class MerchantApplicationsRepository {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
+  }
+
+  // Only matches while the application is in review and still assigned to this reviewer,
+  // so a reassignment or a second decision in between makes it affect nothing.
+  // Returns the new decision's id, or null when nothing matched.
+  async decide(
+    manager: EntityManager,
+    id: string,
+    reviewerId: string,
+    decision: DecisionType,
+    note: string | null,
+  ) {
+    const result = await manager
+      .createQueryBuilder()
+      .update(MerchantApplication)
+      .set({ status: decision as unknown as ApplicationStatus })
+      .where('id = :id', { id })
+      .andWhere('assigned_reviewer_id = :reviewerId', { reviewerId })
+      .andWhere('status = :inReview', { inReview: ApplicationStatus.InReview })
+      .execute();
+    if (!result.affected) return null;
+    const { identifiers } = await manager.insert(ApplicationDecision, {
+      applicationId: id,
+      reviewerId,
+      decision,
+      note,
+    });
+    return identifiers[0].id as string;
   }
 
   async create(

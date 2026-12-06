@@ -5,6 +5,17 @@ import { ApplicationJobs } from '../../src/merchant-applications/ApplicationJobs
 @Injectable()
 export class RecordingApplicationJobs {
   riskReviews: { applicationId: string; submissionNumber: number }[] = [];
+  submittedMails: {
+    applicationId: string;
+    submissionNumber: number;
+    submittedById: string;
+  }[] = [];
+  reviewerAssignedMails: {
+    applicationId: string;
+    reviewerId: string;
+    assignedById: string;
+  }[] = [];
+  decidedMails: { applicationId: string; decisionId: string }[] = [];
   private failNextRiskReview = false;
 
   // the next riskReview() throws, as it would with Redis down
@@ -18,6 +29,34 @@ export class RecordingApplicationJobs {
       throw new Error('Connection is closed');
     }
     this.riskReviews.push({ applicationId, submissionNumber });
+  }
+
+  async submitted(
+    applicationId: string,
+    submissionNumber: number,
+    submittedById: string,
+  ) {
+    this.submittedMails.push({
+      applicationId,
+      submissionNumber,
+      submittedById,
+    });
+  }
+
+  async reviewerAssigned(
+    applicationId: string,
+    reviewerId: string,
+    assignedById: string,
+  ) {
+    this.reviewerAssignedMails.push({
+      applicationId,
+      reviewerId,
+      assignedById,
+    });
+  }
+
+  async decided(applicationId: string, decisionId: string) {
+    this.decidedMails.push({ applicationId, decisionId });
   }
 }
 
