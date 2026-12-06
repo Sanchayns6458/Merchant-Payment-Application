@@ -69,18 +69,26 @@ export class ConstantMessageService {
       deleteSummary: 'Delete your draft application',
       submitSummary:
         'Submit your application for review; the risk check runs in the background',
+      assignSummary: 'Assign a reviewer to a submitted application',
       listed: 'Applications fetched',
       fetched: 'Application fetched',
       created: 'Application created',
       updated: 'Application updated',
       deleted: 'Application deleted',
       submitted: 'Application submitted; the risk check runs in the background',
+      reviewerAssigned: 'Reviewer assigned',
       notFound: 'Application not found',
       notEditable:
         'Only a draft or an application waiting for more information can be edited',
       notDeletable: 'Only a draft can be deleted',
       notSubmittable:
         'Only a draft or an application waiting for more information can be submitted',
+      notAssignable:
+        'A reviewer can be assigned only after the application is submitted and before it is decided',
+      reviewerNotEligible:
+        'The reviewer must be an active user whose role grants applications.review',
+      creatorCannotReview:
+        "An application can't be reviewed by the person who created it",
       queueUnavailable:
         'The review queue is unavailable, so nothing was submitted. Try again shortly',
       noReadPermission:

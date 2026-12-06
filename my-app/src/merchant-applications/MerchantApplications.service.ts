@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -10,9 +11,11 @@ import { DataSource } from 'typeorm';
 import { AuditLogsService } from '../audit-logs/AuditLogs.service.js';
 import { PermissionPolicy } from '../auth/Permission.policy.js';
 import type { PermissionHandle } from '../permissions/permissionHandles.js';
-import type { AuthUser } from '../users/Users.repository.js';
+import { UserStatus } from '../users/entities/User.entity.js';
+import { type AuthUser, UsersRepository } from '../users/Users.repository.js';
 import { ConstantMessageService } from '../utils/ConstantMessage.service.js';
 import type {
+  AssignReviewerDto,
   CreateApplicationDto,
   ListApplicationsQueryDto,
   UpdateApplicationDto,
@@ -28,6 +31,8 @@ import {
 } from './MerchantApplications.repository.js';
 
 const EDITABLE = [ApplicationStatus.Draft, ApplicationStatus.InfoRequested];
+// assigned once submitted, and reassignable until a decision is made
+const ASSIGNABLE = [ApplicationStatus.Submitted, ApplicationStatus.InReview];
 
 @Injectable()
 export class MerchantApplicationsService {
@@ -36,6 +41,7 @@ export class MerchantApplicationsService {
     private readonly dataSource: DataSource,
     private readonly authorization: AuthorizationService,
     private readonly audit: AuditLogsService,
+    private readonly usersRepository: UsersRepository,
     private readonly jobs: ApplicationJobs,
     private readonly constantMessage: ConstantMessageService,
   ) {}
@@ -178,6 +184,47 @@ export class MerchantApplicationsService {
         throw new ServiceUnavailableException(this.messages.queueUnavailable);
       }
       return submissionNumber;
+    });
+    return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  async assignReviewer(
+    actor: AuthUser,
+    id: string,
+    { reviewerId }: AssignReviewerDto,
+  ) {
+    await this.dataSource.transaction(async (manager) => {
+      const application = await this.applicationsRepository.lock(manager, id);
+      if (!application) throw new NotFoundException(this.messages.notFound);
+      if (!ASSIGNABLE.includes(application.status)) {
+        throw new ConflictException(this.messages.notAssignable);
+      }
+      // applications.manage covers both request and review, so without this an
+      // admin could create, assign themselves and approve their own application
+      if (reviewerId === application.createdById) {
+        throw new BadRequestException(this.messages.creatorCannotReview);
+      }
+      // checked by permission, not role name, so a custom reviewer role works too
+      const reviewer = await this.usersRepository.findById(reviewerId);
+      if (
+        !reviewer ||
+        reviewer.status !== UserStatus.Active ||
+        !(await this.can(reviewer, 'applications.review'))
+      ) {
+        throw new BadRequestException(this.messages.reviewerNotEligible);
+      }
+      await this.applicationsRepository.update(manager, id, {
+        assignedReviewerId: reviewerId,
+      });
+      await this.audit.record(manager, {
+        action: 'application.reviewer_assigned',
+        auditable: ['merchant_application', id],
+        actorId: actor.id,
+        metadata: {
+          reviewerId,
+          previousReviewerId: application.assignedReviewerId,
+        },
+      });
     });
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
   }

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogsModule } from '../audit-logs/AuditLogs.module.js';
+import { UsersModule } from '../users/Users.module.js';
 import { ApplicationJobsModule } from './ApplicationJobs.module.js';
 import { ApplicationDecision } from './entities/ApplicationDecision.entity.js';
 import { MerchantApplication } from './entities/MerchantApplication.entity.js';
@@ -18,6 +19,7 @@ import { MerchantApplicationsService } from './MerchantApplications.service.js';
     ]),
     AuditLogsModule,
     ApplicationJobsModule,
+    UsersModule,
   ],
   controllers: [MerchantApplicationsController],
   providers: [MerchantApplicationsRepository, MerchantApplicationsService],

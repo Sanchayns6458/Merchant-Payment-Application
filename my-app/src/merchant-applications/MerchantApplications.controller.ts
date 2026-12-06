@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
@@ -27,6 +28,8 @@ import { ApiErrors } from '../utils/ApiErrors.decorator.js';
 import { ConstantMessageService } from '../utils/ConstantMessage.service.js';
 import { ApiResponseDto } from '../utils/dto/ApiResponse.dto.js';
 import {
+  type AssignReviewerDto,
+  assignReviewerSchema,
   type CreateApplicationDto,
   createApplicationSchema,
   type ListApplicationsQueryDto,
@@ -145,6 +148,32 @@ export class MerchantApplicationsController {
     return {
       status: true,
       message: messages.submitted,
+      data: toApplicationDto(application),
+    };
+  }
+
+  @Put(':id/reviewer')
+  @RequirePermission('applications.assign.reviewer')
+  @ApiOperation({ summary: messages.assignSummary })
+  @ApiOkResponse({ type: MerchantApplicationResponseDto })
+  @ApiErrors(
+    [400, messages.creatorCannotReview],
+    [404, messages.notFound],
+    [409, messages.notAssignable],
+  )
+  async assignReviewer(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: assignReviewerSchema }) body: AssignReviewerDto,
+  ): Promise<MerchantApplicationResponseDto> {
+    const application = await this.applicationsService.assignReviewer(
+      actor,
+      id,
+      body,
+    );
+    return {
+      status: true,
+      message: messages.reviewerAssigned,
       data: toApplicationDto(application),
     };
   }

@@ -60,6 +60,13 @@ export class MerchantApplicationsRepository {
     });
   }
 
+  lock(manager: EntityManager, id: string) {
+    return manager.findOne(MerchantApplication, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
   async create(
     manager: EntityManager,
     createdById: string,
@@ -77,7 +84,10 @@ export class MerchantApplicationsRepository {
     id: string,
     changes: UpdateApplicationDto &
       Partial<
-        Pick<MerchantApplication, 'status' | 'riskStatus' | 'submissionNumber'>
+        Pick<
+          MerchantApplication,
+          'status' | 'riskStatus' | 'submissionNumber' | 'assignedReviewerId'
+        >
       >,
   ) {
     await manager.update(MerchantApplication, id, changes);

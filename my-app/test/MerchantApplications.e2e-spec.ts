@@ -316,6 +316,89 @@ describe('Merchant applications (e2e, real database)', () => {
     });
   });
 
+  describe('assign a reviewer', () => {
+    const inReview = async (reviewerId: string | null) => {
+      const id = await createAs(sales.token);
+      await setColumns(id, {
+        status: 'IN_REVIEW',
+        risk_status: 'LOW',
+        submission_number: 1,
+        assigned_reviewer_id: reviewerId,
+      });
+      return id;
+    };
+    const assign = (token: string, id: string, reviewerId: string) =>
+      as(token).put(`${BASE}/${id}/reviewer`).send({ reviewerId });
+    it('assigns a reviewer whose role grants applications.review', async () => {
+      const id = await createAs(sales.token);
+      await setColumns(id, { status: 'SUBMITTED', submission_number: 1 });
+
+      const res = await assign(admin.token, id, reviewer.id).expect(200);
+
+      expect(res.body.message).toBe(messages.reviewerAssigned);
+      expect(res.body.data.assignedReviewerId).toBe(reviewer.id);
+      expect((await auditFor(id)).at(-1)).toMatchObject({
+        action: 'application.reviewer_assigned',
+        actor_id: admin.id,
+        metadata: { reviewerId: reviewer.id, previousReviewerId: null },
+      });
+    });
+
+    it('lets only applications.assign.reviewer assign', async () => {
+      const id = await inReview(null);
+
+      await assign(sales.token, id, reviewer.id).expect(403);
+      await assign(reviewer.token, id, reviewer.id).expect(403);
+    });
+
+    it('refuses a reviewer without applications.review or with an inactive account', async () => {
+      const id = await inReview(null);
+      const inactive = await signIn('inactive-reviewer@test.test', 'REVIEWER');
+      await dataSource.query(
+        `UPDATE "users" SET "status" = 'INACTIVE' WHERE "id" = $1`,
+        [inactive.id],
+      );
+
+      const notReviewer = await assign(admin.token, id, otherSales.id).expect(
+        400,
+      );
+      expect(notReviewer.body.message).toBe(messages.reviewerNotEligible);
+      await assign(admin.token, id, inactive.id).expect(400);
+      await assign(
+        admin.token,
+        id,
+        '00000000-0000-4000-8000-000000000000',
+      ).expect(400);
+    });
+
+    it('refuses to make the creator the reviewer of their own application', async () => {
+      await roleWith('REQUESTS_AND_REVIEWS', [
+        'applications.request',
+        'applications.review',
+      ]);
+      const both = await signIn(
+        'self-review@test.test',
+        'REQUESTS_AND_REVIEWS',
+      );
+      const own = await createAs(both.token);
+      await setColumns(own, { status: 'IN_REVIEW', submission_number: 1 });
+
+      const res = await assign(admin.token, own, both.id).expect(400);
+      expect(res.body.message).toBe(messages.creatorCannotReview);
+
+      const adminOwn = await createAs(admin.token);
+      await setColumns(adminOwn, { status: 'IN_REVIEW', submission_number: 1 });
+      await assign(admin.token, adminOwn, admin.id).expect(400);
+    });
+
+    it('refuses assignment before submit', async () => {
+      const id = await createAs(sales.token);
+
+      const res = await assign(admin.token, id, reviewer.id).expect(409);
+      expect(res.body.message).toBe(messages.notAssignable);
+    });
+  });
+
   describe('reads scoped by permission', () => {
     let ownA: string;
     let ownB: string;

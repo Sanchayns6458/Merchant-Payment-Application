@@ -39,6 +39,9 @@ export const updateApplicationSchema = z
   .refine((body) => Object.keys(body).length > 0, 'Send at least one field');
 export type UpdateApplicationDto = z.infer<typeof updateApplicationSchema>;
 
+export const assignReviewerSchema = z.strictObject({ reviewerId: z.uuid() });
+export type AssignReviewerDto = z.infer<typeof assignReviewerSchema>;
+
 export const listApplicationsQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
