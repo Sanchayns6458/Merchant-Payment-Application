@@ -4,6 +4,7 @@ import type { Env } from './env.validation.js';
 import { redisConfig } from './redis.config.js';
 
 export const QUEUES = {
+  RISK_REVIEW: 'risk-review',
   MAIL: 'mail',
 } as const;
 

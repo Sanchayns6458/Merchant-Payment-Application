@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { DataSource } from 'typeorm';
@@ -16,7 +17,11 @@ import type {
   ListApplicationsQueryDto,
   UpdateApplicationDto,
 } from './dto/MerchantApplication.dto.js';
-import { ApplicationStatus } from './entities/MerchantApplication.entity.js';
+import { ApplicationJobs } from './ApplicationJobs.service.js';
+import {
+  ApplicationStatus,
+  RiskStatus,
+} from './entities/MerchantApplication.entity.js';
 import {
   type ApplicationScope,
   MerchantApplicationsRepository,
@@ -31,6 +36,7 @@ export class MerchantApplicationsService {
     private readonly dataSource: DataSource,
     private readonly authorization: AuthorizationService,
     private readonly audit: AuditLogsService,
+    private readonly jobs: ApplicationJobs,
     private readonly constantMessage: ConstantMessageService,
   ) {}
 
@@ -138,6 +144,42 @@ export class MerchantApplicationsService {
         metadata: { businessName: application.businessName },
       });
     });
+  }
+
+  async submit(actor: AuthUser, id: string) {
+    await this.dataSource.transaction(async (manager) => {
+      // the row lock makes a second, simultaneous submit wait and then see SUBMITTED
+      const application = await this.applicationsRepository.lockOwn(
+        manager,
+        id,
+        actor.id,
+      );
+      if (!application) throw new NotFoundException(this.messages.notFound);
+      if (!EDITABLE.includes(application.status)) {
+        throw new ConflictException(this.messages.notSubmittable);
+      }
+      const submissionNumber = application.submissionNumber + 1;
+      await this.applicationsRepository.update(manager, id, {
+        status: ApplicationStatus.Submitted,
+        riskStatus: RiskStatus.Pending,
+        submissionNumber,
+      });
+      await this.audit.record(manager, {
+        action: 'application.submitted',
+        auditable: ['merchant_application', id],
+        actorId: actor.id,
+        metadata: { submissionNumber, fromStatus: application.status },
+      });
+      // queued before commit: if Redis is down the submit rolls back. A job that
+      // runs before the commit lands sees the old number and retries.
+      try {
+        await this.jobs.riskReview(id, submissionNumber);
+      } catch {
+        throw new ServiceUnavailableException(this.messages.queueUnavailable);
+      }
+      return submissionNumber;
+    });
+    return (await this.applicationsRepository.findInScope(id, 'all'))!;
   }
 
   // The list and detail routes are open to every signed-in user; this decides what they see.

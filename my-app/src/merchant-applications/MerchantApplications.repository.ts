@@ -75,7 +75,10 @@ export class MerchantApplicationsRepository {
   async update(
     manager: EntityManager,
     id: string,
-    changes: UpdateApplicationDto,
+    changes: UpdateApplicationDto &
+      Partial<
+        Pick<MerchantApplication, 'status' | 'riskStatus' | 'submissionNumber'>
+      >,
   ) {
     await manager.update(MerchantApplication, id, changes);
   }

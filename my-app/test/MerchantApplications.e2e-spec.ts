@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { DataSource } from 'typeorm';
 import { ConstantMessageService } from '../src/utils/ConstantMessage.service.js';
+import type { RecordingApplicationJobs } from './support/FakeApplicationJobs.module.js';
 import { createTestApp } from './support/testApp.js';
 import { resetTestDatabase } from './support/testDatabase.js';
 
@@ -25,6 +26,7 @@ describe('Merchant applications (e2e, real database)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
   let signIn: Awaited<ReturnType<typeof createTestApp>>['signIn'];
+  let jobs: RecordingApplicationJobs;
   let sales: { id: string; token: string };
   let otherSales: { id: string; token: string };
   let reviewer: { id: string; token: string };
@@ -111,7 +113,7 @@ describe('Merchant applications (e2e, real database)', () => {
 
   beforeAll(async () => {
     await resetTestDatabase();
-    ({ app, dataSource, signIn } = await createTestApp());
+    ({ app, dataSource, signIn, jobs } = await createTestApp());
     sales = await signIn('sales@test.test', 'SALES');
     otherSales = await signIn('other-sales@test.test', 'SALES');
     reviewer = await signIn('reviewer@test.test', 'REVIEWER');
@@ -225,6 +227,92 @@ describe('Merchant applications (e2e, real database)', () => {
           ownerEmail: { from: 'o***@example.test', to: 'n***@example.test' },
         },
       });
+    });
+  });
+
+  describe('submit', () => {
+    const submit = (token: string, id: string) =>
+      as(token).post(`${BASE}/${id}/submissions`);
+
+    it('submits a draft and queues one risk review', async () => {
+      const id = await createAs(sales.token);
+
+      const res = await submit(sales.token, id).expect(202);
+
+      expect(res.body.message).toBe(messages.submitted);
+      expect(res.body.data).toMatchObject({
+        status: 'SUBMITTED',
+        riskStatus: 'PENDING',
+        submissionNumber: 1,
+      });
+      expect(
+        jobs.riskReviews.filter((job) => job.applicationId === id),
+      ).toEqual([{ applicationId: id, submissionNumber: 1 }]);
+      const trail = await auditFor(id);
+      expect(trail.at(-1)).toMatchObject({
+        action: 'application.submitted',
+        metadata: { submissionNumber: 1, fromStatus: 'DRAFT' },
+      });
+    });
+
+    it('submits only once when two requests race', async () => {
+      const id = await createAs(sales.token);
+
+      const results = await Promise.all([
+        submit(sales.token, id),
+        submit(sales.token, id),
+      ]);
+
+      expect(results.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+        202, 409,
+      ]);
+      expect(results.find((res) => res.status === 409)!.body.message).toBe(
+        messages.notSubmittable,
+      );
+      expect(
+        jobs.riskReviews.filter((job) => job.applicationId === id),
+      ).toHaveLength(1);
+    });
+
+    it('resubmits after info is requested as the next submission', async () => {
+      const id = await createAs(sales.token);
+      await submit(sales.token, id).expect(202);
+      await setColumns(id, { status: 'INFO_REQUESTED' });
+
+      const res = await submit(sales.token, id).expect(202);
+
+      expect(res.body.data.submissionNumber).toBe(2);
+      expect(
+        jobs.riskReviews.filter((job) => job.applicationId === id),
+      ).toEqual([
+        { applicationId: id, submissionNumber: 1 },
+        { applicationId: id, submissionNumber: 2 },
+      ]);
+    });
+
+    it("rejects submitting someone else's application", async () => {
+      const id = await createAs(otherSales.token);
+
+      await submit(sales.token, id).expect(404);
+      const own = await as(otherSales.token).get(`${BASE}/${id}`).expect(200);
+      expect(own.body.data.status).toBe('DRAFT');
+    });
+
+    it('rolls the submit back when the risk queue is down', async () => {
+      const id = await createAs(sales.token);
+      jobs.failRiskReviewOnce();
+
+      const res = await submit(sales.token, id).expect(503);
+
+      expect(res.body.message).toBe(messages.queueUnavailable);
+      const after = await as(sales.token).get(`${BASE}/${id}`).expect(200);
+      expect(after.body.data).toMatchObject({
+        status: 'DRAFT',
+        submissionNumber: 0,
+      });
+      expect((await auditFor(id)).map((row) => row.action)).toEqual([
+        'application.created',
+      ]);
     });
   });
 

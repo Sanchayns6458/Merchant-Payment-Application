@@ -67,15 +67,22 @@ export class ConstantMessageService {
       createSummary: 'Create a draft application',
       updateSummary: 'Edit your draft or info-requested application',
       deleteSummary: 'Delete your draft application',
+      submitSummary:
+        'Submit your application for review; the risk check runs in the background',
       listed: 'Applications fetched',
       fetched: 'Application fetched',
       created: 'Application created',
       updated: 'Application updated',
       deleted: 'Application deleted',
+      submitted: 'Application submitted; the risk check runs in the background',
       notFound: 'Application not found',
       notEditable:
         'Only a draft or an application waiting for more information can be edited',
       notDeletable: 'Only a draft can be deleted',
+      notSubmittable:
+        'Only a draft or an application waiting for more information can be submitted',
+      queueUnavailable:
+        'The review queue is unavailable, so nothing was submitted. Try again shortly',
       noReadPermission:
         'Reading applications needs applications.view_all, view, request or review',
     },

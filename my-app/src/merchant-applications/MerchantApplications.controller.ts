@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -12,6 +14,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -120,6 +123,28 @@ export class MerchantApplicationsController {
     return {
       status: true,
       message: messages.updated,
+      data: toApplicationDto(application),
+    };
+  }
+
+  @Post(':id/submissions')
+  @RequirePermission('applications.request')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: messages.submitSummary })
+  @ApiAcceptedResponse({ type: MerchantApplicationResponseDto })
+  @ApiErrors(
+    [404, messages.notFound],
+    [409, messages.notSubmittable],
+    [503, messages.queueUnavailable],
+  )
+  async submit(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<MerchantApplicationResponseDto> {
+    const application = await this.applicationsService.submit(actor, id);
+    return {
+      status: true,
+      message: messages.submitted,
       data: toApplicationDto(application),
     };
   }
