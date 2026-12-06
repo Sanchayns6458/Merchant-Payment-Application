@@ -1,6 +1,13 @@
 // Every handle the code checks with @RequirePermission(). Permissions come only from
 // migrations and the seeder; the API can rename them but never create one.
 export const PERMISSION_HANDLES = [
+  'applications.manage',
+  'applications.view_all',
+  'applications.view',
+  'applications.request',
+  'applications.assign.reviewer',
+  'applications.review',
+  'audit_logs.view_all',
   'roles.manage',
   'roles.view',
   'roles.view_all',
