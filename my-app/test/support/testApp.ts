@@ -11,6 +11,7 @@ import type { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
 import { AuthModule } from '../../src/auth/Auth.module.js';
 import { PermissionsModule } from '../../src/permissions/Permissions.module.js';
+import { RolesModule } from '../../src/roles/Roles.module.js';
 import { UsersModule } from '../../src/users/Users.module.js';
 import { configureApp } from '../../src/config/configureApp.js';
 import { testDatabaseUrl } from './testDatabase.js';
@@ -39,6 +40,7 @@ export async function createTestApp() {
       }),
       AuthorizationModule.forRoot(),
       PermissionsModule,
+      RolesModule,
       UsersModule,
       AuthModule,
     ],

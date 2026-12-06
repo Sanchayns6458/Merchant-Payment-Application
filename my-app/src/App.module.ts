@@ -13,6 +13,7 @@ import { ConstantMessageService } from './utils/ConstantMessage.service.js';
 import { HealthCheckModule } from './health-check/HealthCheck.module.js';
 import { AuthModule } from './auth/Auth.module.js';
 import { UsersModule } from './users/Users.module.js';
+import { RolesModule } from './roles/Roles.module.js';
 import { PermissionsModule } from './permissions/Permissions.module.js';
 
 // Global, so the providers it exports can be injected in every module
@@ -51,6 +52,7 @@ import { PermissionsModule } from './permissions/Permissions.module.js';
     AuthorizationModule.forRoot(),
     HealthCheckModule,
     PermissionsModule,
+    RolesModule,
     UsersModule,
     AuthModule,
   ],
