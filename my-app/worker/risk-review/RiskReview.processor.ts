@@ -1,11 +1,20 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import {
+  InjectQueue,
+  OnWorkerEvent,
+  Processor,
+  WorkerHost,
+} from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Job } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 import { DataSource, Not, Repository } from 'typeorm';
 import { AuditLogsService } from '../../src/audit-logs/AuditLogs.service.js';
 import { QUEUES } from '../../src/config/queue.config.js';
-import type { RiskReviewJob } from '../../src/merchant-applications/applicationJobs.js';
+import {
+  APPLICATION_JOBS,
+  type RiskReviewedJob,
+  type RiskReviewJob,
+} from '../../src/merchant-applications/applicationJobs.js';
 import {
   ApplicationStatus,
   MerchantApplication,
@@ -34,6 +43,7 @@ export class RiskReviewProcessor extends WorkerHost {
     private readonly dataSource: DataSource,
     private readonly provider: FakeKybProvider,
     private readonly audit: AuditLogsService,
+    @InjectQueue(QUEUES.APPLICATION_MAIL) private readonly mailQueue: Queue,
   ) {
     super();
   }
@@ -119,6 +129,7 @@ export class RiskReviewProcessor extends WorkerHost {
       return true;
     });
     if (!applied) return { skipped: 'stale submission' };
+    await this.notifyManagers(job.data);
     return { level: result.level };
   }
 
@@ -130,7 +141,7 @@ export class RiskReviewProcessor extends WorkerHost {
     if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
     const { applicationId, submissionNumber } = job.data;
     // a rolled-back or superseded submission has nothing to mark
-    await this.dataSource.transaction(async (manager) => {
+    const marked = await this.dataSource.transaction(async (manager) => {
       const applicationUpdate = await manager
         .createQueryBuilder()
         .update(MerchantApplication)
@@ -141,7 +152,7 @@ export class RiskReviewProcessor extends WorkerHost {
           submitted: ApplicationStatus.Submitted,
         })
         .execute();
-      if (!applicationUpdate.affected) return;
+      if (!applicationUpdate.affected) return false;
       this.logger.warn('Risk check failed after every retry', {
         applicationId,
         submissionNumber,
@@ -161,6 +172,29 @@ export class RiskReviewProcessor extends WorkerHost {
         actorId: null,
         metadata: { submissionNumber },
       });
+      return true;
     });
+    if (marked) await this.notifyManagers(job.data);
+  }
+
+  // The result is already saved, so a missed email is logged rather than failing the job
+  // (a retry would find the check COMPLETED and never send it anyway)
+  private async notifyManagers({
+    applicationId,
+    submissionNumber,
+  }: RiskReviewJob) {
+    try {
+      await this.mailQueue.add(
+        APPLICATION_JOBS.RISK_REVIEWED,
+        { applicationId, submissionNumber } satisfies RiskReviewedJob,
+        {
+          jobId: `application-risk-reviewed-${applicationId}-${submissionNumber}`,
+        },
+      );
+    } catch (error) {
+      this.logger.error(`Could not queue ${APPLICATION_JOBS.RISK_REVIEWED}`, {
+        error: String(error),
+      });
+    }
   }
 }

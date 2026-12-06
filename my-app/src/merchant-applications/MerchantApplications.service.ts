@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -10,10 +11,15 @@ import { DataSource } from 'typeorm';
 import { AuditLogsService } from '../audit-logs/AuditLogs.service.js';
 import { PermissionPolicy } from '../auth/Permission.policy.js';
 import type { PermissionHandle } from '../permissions/permissionHandles.js';
-import type { AuthUser } from '../users/Users.repository.js';
+import { AuditLogsRepository } from '../audit-logs/AuditLogs.repository.js';
+import { UserStatus } from '../users/entities/User.entity.js';
+import { type AuthUser, UsersRepository } from '../users/Users.repository.js';
 import { ConstantMessageService } from '../utils/ConstantMessage.service.js';
+import type { AuditLogsQueryDto } from '../audit-logs/dto/AuditLog.dto.js';
 import type {
+  AssignReviewerDto,
   CreateApplicationDto,
+  DecideApplicationDto,
   ListApplicationsQueryDto,
   UpdateApplicationDto,
 } from './dto/MerchantApplication.dto.js';
@@ -28,6 +34,8 @@ import {
 } from './MerchantApplications.repository.js';
 
 const EDITABLE = [ApplicationStatus.Draft, ApplicationStatus.InfoRequested];
+// assigned once submitted, and reassignable until a decision is made
+const ASSIGNABLE = [ApplicationStatus.Submitted, ApplicationStatus.InReview];
 
 @Injectable()
 export class MerchantApplicationsService {
@@ -36,6 +44,8 @@ export class MerchantApplicationsService {
     private readonly dataSource: DataSource,
     private readonly authorization: AuthorizationService,
     private readonly audit: AuditLogsService,
+    private readonly auditLogsRepository: AuditLogsRepository,
+    private readonly usersRepository: UsersRepository,
     private readonly jobs: ApplicationJobs,
     private readonly constantMessage: ConstantMessageService,
   ) {}
@@ -147,39 +157,142 @@ export class MerchantApplicationsService {
   }
 
   async submit(actor: AuthUser, id: string) {
+    const submissionNumber = await this.dataSource.transaction(
+      async (manager) => {
+        // the row lock makes a second, simultaneous submit wait and then see SUBMITTED
+        const application = await this.applicationsRepository.lockOwn(
+          manager,
+          id,
+          actor.id,
+        );
+        if (!application) throw new NotFoundException(this.messages.notFound);
+        if (!EDITABLE.includes(application.status)) {
+          throw new ConflictException(this.messages.notSubmittable);
+        }
+        const submissionNumber = application.submissionNumber + 1;
+        await this.applicationsRepository.update(manager, id, {
+          status: ApplicationStatus.Submitted,
+          riskStatus: RiskStatus.Pending,
+          submissionNumber,
+        });
+        await this.audit.record(manager, {
+          action: 'application.submitted',
+          auditable: ['merchant_application', id],
+          actorId: actor.id,
+          metadata: { submissionNumber, fromStatus: application.status },
+        });
+        // queued before commit: if Redis is down the submit rolls back. A job that
+        // runs before the commit lands sees the old number and retries.
+        try {
+          await this.jobs.riskReview(id, submissionNumber);
+        } catch {
+          throw new ServiceUnavailableException(this.messages.queueUnavailable);
+        }
+        return submissionNumber;
+      },
+    );
+    await this.jobs.submitted(id, submissionNumber, actor.id);
+    return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  async assignReviewer(
+    actor: AuthUser,
+    id: string,
+    { reviewerId }: AssignReviewerDto,
+  ) {
     await this.dataSource.transaction(async (manager) => {
-      // the row lock makes a second, simultaneous submit wait and then see SUBMITTED
-      const application = await this.applicationsRepository.lockOwn(
+      const application = await this.applicationsRepository.lock(manager, id);
+      if (!application) throw new NotFoundException(this.messages.notFound);
+      if (!ASSIGNABLE.includes(application.status)) {
+        throw new ConflictException(this.messages.notAssignable);
+      }
+      // applications.manage covers both request and review, so without this an
+      // admin could create, assign themselves and approve their own application
+      if (reviewerId === application.createdById) {
+        throw new BadRequestException(this.messages.creatorCannotReview);
+      }
+      // checked by permission, not role name, so a custom reviewer role works too
+      const reviewer = await this.usersRepository.findById(reviewerId);
+      if (
+        !reviewer ||
+        reviewer.status !== UserStatus.Active ||
+        !(await this.can(reviewer, 'applications.review'))
+      ) {
+        throw new BadRequestException(this.messages.reviewerNotEligible);
+      }
+      await this.applicationsRepository.update(manager, id, {
+        assignedReviewerId: reviewerId,
+      });
+      await this.audit.record(manager, {
+        action: 'application.reviewer_assigned',
+        auditable: ['merchant_application', id],
+        actorId: actor.id,
+        metadata: {
+          reviewerId,
+          previousReviewerId: application.assignedReviewerId,
+        },
+      });
+    });
+    await this.jobs.reviewerAssigned(id, reviewerId, actor.id);
+    return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  async decide(
+    actor: AuthUser,
+    id: string,
+    { decision, note }: DecideApplicationDto,
+  ) {
+    const scope = await this.scopeFor(actor, 'applications.view');
+    const application = await this.applicationsRepository.findInScope(
+      id,
+      scope,
+    );
+    if (!application) throw new NotFoundException(this.messages.notFound);
+    // applications.manage reaches this route, but only the assigned reviewer may decide
+    if (application.assignedReviewerId !== actor.id) {
+      throw new ForbiddenException(this.messages.notAssignedReviewer);
+    }
+    const decisionId = await this.dataSource.transaction(async (manager) => {
+      const decisionId = await this.applicationsRepository.decide(
         manager,
         id,
         actor.id,
+        decision,
+        note ?? null,
       );
-      if (!application) throw new NotFoundException(this.messages.notFound);
-      if (!EDITABLE.includes(application.status)) {
-        throw new ConflictException(this.messages.notSubmittable);
+      if (!decisionId) {
+        throw new ConflictException(this.messages.invalidTransition);
       }
-      const submissionNumber = application.submissionNumber + 1;
-      await this.applicationsRepository.update(manager, id, {
-        status: ApplicationStatus.Submitted,
-        riskStatus: RiskStatus.Pending,
-        submissionNumber,
-      });
       await this.audit.record(manager, {
-        action: 'application.submitted',
+        action: 'application.decided',
         auditable: ['merchant_application', id],
         actorId: actor.id,
-        metadata: { submissionNumber, fromStatus: application.status },
+        metadata: {
+          decision,
+          fromStatus: ApplicationStatus.InReview,
+          note: note ?? null,
+        },
       });
-      // queued before commit: if Redis is down the submit rolls back. A job that
-      // runs before the commit lands sees the old number and retries.
-      try {
-        await this.jobs.riskReview(id, submissionNumber);
-      } catch {
-        throw new ServiceUnavailableException(this.messages.queueUnavailable);
-      }
-      return submissionNumber;
+      return decisionId;
     });
+    await this.jobs.decided(id, decisionId);
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  // the trail outlives a deleted draft, so this doesn't require the application to exist
+  async auditTrail(id: string, query: AuditLogsQueryDto) {
+    const { items, total } = await this.auditLogsRepository.pageFor(
+      'merchant_application',
+      id,
+      query,
+    );
+    const meta = {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: Math.ceil(total / query.limit),
+    };
+    return { items, meta };
   }
 
   // The list and detail routes are open to every signed-in user; this decides what they see.
