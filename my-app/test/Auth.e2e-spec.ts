@@ -18,14 +18,16 @@ import {
 } from '../src/users/Users.repository.js';
 import { ConstantMessageService } from '../src/utils/ConstantMessage.service.js';
 import { TestGlobalsModule } from './support/TestGlobals.module.js';
+import { FakeNotificationsModule } from './support/FakeNotifications.module.js';
+import { NotificationsModule } from '../src/notifications/Notifications.module.js';
 import { configureApp } from '../src/config/configureApp.js';
 
 const { auth } = ConstantMessageService.messages;
 const PASSWORD = 'test-only-password';
 const GRANTS: Record<RoleName, PermissionHandle[]> = {
-  ADMIN: ['users.manage'],
-  REVIEWER: [],
-  SALES: [],
+  ADMIN: ['applications.manage', 'audit_logs.view_all', 'users.manage'],
+  REVIEWER: ['applications.review'],
+  SALES: ['applications.request'],
 };
 
 // Stands in for Postgres; the real queries are covered by running the migrations and seeder
@@ -107,6 +109,8 @@ describe('Auth (e2e)', () => {
         AuthModule,
       ],
     })
+      .overrideModule(NotificationsModule)
+      .useModule(FakeNotificationsModule)
       .overrideProvider(UsersRepository)
       .useValue(users)
       .overrideProvider(getRepositoryToken(User))

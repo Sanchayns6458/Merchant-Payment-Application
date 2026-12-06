@@ -8,6 +8,7 @@ import {
 import { AuthorizationService } from '@nestjs/authorization';
 import { PermissionPolicy } from '../auth/Permission.policy.js';
 import { PasswordHasher } from '@nestjs/authentication';
+import { UserNotifications } from '../notifications/UserNotifications.service.js';
 import { RolesRepository } from '../roles/Roles.repository.js';
 import { ConstantMessageService } from '../utils/ConstantMessage.service.js';
 import { isUniqueViolation } from '../utils/database.js';
@@ -26,6 +27,7 @@ export class UsersService {
     private readonly passwordHasher: PasswordHasher,
     private readonly authorization: AuthorizationService,
     private readonly constantMessage: ConstantMessageService,
+    private readonly notifications: UserNotifications,
   ) {}
 
   private get messages() {
@@ -57,6 +59,7 @@ export class UsersService {
         roleId,
         passwordHash: await this.passwordHasher.hash(password),
       });
+      await this.notifications.invited(id, actor.id);
       return (await this.usersRepository.findById(id))!;
     } catch (error) {
       // the unique index on lower(email) decides, so two requests can't both win
@@ -76,9 +79,30 @@ export class UsersService {
       if (!(await this.rolesRepository.exists(roleId)))
         throw new BadRequestException(this.messages.unknownRole);
     }
-    await this.findOne(id);
+    const before = await this.findOne(id);
     await this.usersRepository.update(id, changes);
-    return this.findOne(id);
+    const after = await this.findOne(id);
+    await this.notifyChanges(actor, before, after);
+    return after;
+  }
+
+  // an email only for what really changed: setting ACTIVE on an active user sends nothing
+  private async notifyChanges(
+    actor: AuthUser,
+    before: AuthUser,
+    after: AuthUser,
+  ) {
+    if (after.status !== before.status) {
+      await this.notifications.statusChanged(after.id, after.status, actor.id);
+    }
+    if (after.role !== before.role) {
+      await this.notifications.roleChanged(
+        after.id,
+        before.role,
+        after.role,
+        actor.id,
+      );
+    }
   }
 
   // same policy as the routes, so users.manage covers users.update here too

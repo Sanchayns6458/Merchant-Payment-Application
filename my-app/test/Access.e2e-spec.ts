@@ -56,10 +56,11 @@ describe('Roles, permissions and users (e2e, real database)', () => {
   };
 
   let signIn: Awaited<ReturnType<typeof createTestApp>>['signIn'];
+  let notifications: Awaited<ReturnType<typeof createTestApp>>['notifications'];
 
   beforeAll(async () => {
     await resetTestDatabase();
-    ({ app, dataSource, signIn } = await createTestApp());
+    ({ app, dataSource, signIn, notifications } = await createTestApp());
     admin = await signIn('admin@test.test', 'ADMIN');
     sales = await signIn('sales@test.test', 'SALES');
     reviewer = await signIn('reviewer@test.test', 'REVIEWER');
@@ -75,7 +76,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
       const adminRole = res.body.data.find(
         (r: { name: string }) => r.name === 'ADMIN',
       );
-      expect(adminRole).toMatchObject({ permissionCount: 9, userCount: 1 });
+      expect(adminRole).toMatchObject({ permissionCount: 5, userCount: 1 });
 
       await as(sales.token).get('/api/v1/roles').expect(403);
       await as(reviewer.token).get('/api/v1/roles').expect(403);
@@ -86,13 +87,13 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         .post('/api/v1/roles')
         .send({
           name: 'COMPLIANCE',
-          permissions: ['applications.read', 'audit_logs.read'],
+          permissions: ['applications.view', 'audit_logs.view_all'],
         })
         .expect(201);
       expect(res.body.message).toBe(roles.created);
       expect(
         res.body.data.permissions.map((p: { handle: string }) => p.handle),
-      ).toEqual(['applications.read', 'audit_logs.read']);
+      ).toEqual(['applications.view', 'audit_logs.view_all']);
 
       const duplicate = await as(admin.token)
         .post('/api/v1/roles')
@@ -288,6 +289,18 @@ describe('Roles, permissions and users (e2e, real database)', () => {
   });
 
   describe('permissions', () => {
+    it('seeds each built-in role with its application permissions', async () => {
+      const me = async (token: string) =>
+        (await as(token).get('/api/v1/auth/me').expect(200)).body.data
+          .permissions as string[];
+
+      expect(await me(sales.token)).toEqual(['applications.request']);
+      expect(await me(reviewer.token)).toEqual(['applications.review']);
+      expect(await me(admin.token)).toEqual(
+        expect.arrayContaining(['applications.manage', 'audit_logs.view_all']),
+      );
+    });
+
     it('lists permissions and shows which roles hold one', async () => {
       const list = await as(admin.token).get('/api/v1/permissions').expect(200);
       const handles = list.body.data.map((p: { handle: string }) => p.handle);
@@ -295,7 +308,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         expect.arrayContaining([
           'roles.manage',
           'users.status.manage',
-          'applications.read',
+          'applications.request',
         ]),
       );
 
@@ -320,7 +333,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
     it('renames a permission but never changes its handle', async () => {
       const list = await as(admin.token).get('/api/v1/permissions').expect(200);
       const auditRead = list.body.data.find(
-        (p: { handle: string }) => p.handle === 'audit_logs.read',
+        (p: { handle: string }) => p.handle === 'audit_logs.view_all',
       );
 
       const renamed = await as(admin.token)
@@ -328,7 +341,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         .send({ name: 'Read the audit trail' })
         .expect(200);
       expect(renamed.body.data).toMatchObject({
-        handle: 'audit_logs.read',
+        handle: 'audit_logs.view_all',
         name: 'Read the audit trail',
       });
 
@@ -855,6 +868,79 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         });
         expect(example.message, route).not.toBe('success');
       }
+    });
+  });
+  describe('user emails', () => {
+    it('queues an invite when a user is created, and nothing for the password', async () => {
+      const res = await as(admin.token)
+        .post('/api/v1/users')
+        .send({
+          firstName: 'Ivy',
+          lastName: 'Invite',
+          email: 'ivy@test.test',
+          role: 'SALES',
+          password: 'a-long-enough-password',
+        })
+        .expect(201);
+      expect(notifications.for(res.body.data.id)).toEqual([
+        { name: 'invited', userId: res.body.data.id },
+      ]);
+    });
+
+    it('queues a status email only when the status really changes', async () => {
+      const target = await signIn('status-mail@test.test', 'SALES');
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'ACTIVE' })
+        .expect(200);
+
+      expect(notifications.for(target.id)).toEqual([
+        { name: 'status', userId: target.id, detail: 'INACTIVE' },
+        { name: 'status', userId: target.id, detail: 'ACTIVE' },
+      ]);
+    });
+
+    it('queues a role email with the old and new role, only when the role really changes', async () => {
+      const target = await signIn('role-mail@test.test', 'SALES');
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('REVIEWER') })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('REVIEWER') })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('SALES'), firstName: 'Back' })
+        .expect(200);
+
+      expect(notifications.for(target.id)).toEqual([
+        { name: 'role', userId: target.id, detail: 'SALES->REVIEWER' },
+        { name: 'role', userId: target.id, detail: 'REVIEWER->SALES' },
+      ]);
+    });
+
+    it('queues nothing when the change is refused', async () => {
+      const target = await signIn('refused-mail@test.test', 'SALES');
+      await as(sales.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(403);
+      await as(admin.token)
+        .patch(`/api/v1/users/${admin.id}`)
+        .send({ roleId: await roleId('SALES') })
+        .expect(400);
+      expect(notifications.for(target.id)).toEqual([]);
+      expect(notifications.for(admin.id)).toEqual([]);
     });
   });
 });
