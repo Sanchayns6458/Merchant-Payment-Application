@@ -1,0 +1,170 @@
+name: my-nestjs-app
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: ./.docker/dev-server/Dockerfile
+      target: api
+    env_file:
+      - ./my-app/.env
+    ports:
+      # PORT comes from my-app/.env when run with `--env-file my-app/.env`; falls back to 3000
+      - "${PORT:-3000}:${PORT:-3000}" # HTTP
+    volumes:
+      # Live source, so `nest start --watch` reloads on edits
+      - ./my-app:/app
+      # Share the host's node_modules with the container. Install from inside the
+      # container (`docker compose run --rm --no-deps app yarn install`) so native
+      # binaries are built for Linux
+      - ./my-app/node_modules:/app/node_modules
+    healthcheck:
+      # The slim image has no curl/wget, so Node's built-in fetch does the request
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/healthchecks').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s # time for the first `nest start --watch` compile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    networks:
+      - my-nestjs-app
+    init: true
+    tty: true
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./.docker/dev-server/Dockerfile
+      target: worker
+    env_file:
+      - ./my-app/.env
+    # No ports: nothing calls the worker; it takes jobs from Redis
+    volumes:
+      - ./my-app:/app
+      - ./my-app/node_modules:/app/node_modules
+    healthcheck:
+      # The worker writes this file every 10 s once it is connected; a stale file means it hung or died
+      test:
+        - CMD
+        - node
+        - -e
+        - "process.exit(Date.now() - require('fs').statSync('/tmp/worker-heartbeat').mtimeMs < 30000 ? 0 : 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 45s # time for the first watch compile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    networks:
+      - my-nestjs-app
+    # forwards SIGTERM so the worker finishes or releases its current job before exiting
+    init: true
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-role_management}
+    ports:
+      - "${DB_PORT:-5432}:5432" # for DB tools on the host; the app uses postgres:5432
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - my-nestjs-app
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379" # for redis-cli on the host; the app uses redis:6379
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - my-nestjs-app
+
+  # Redis UI: http://localhost:5540
+  redis-ui:
+    image: redis/redisinsight:latest
+    environment:
+      # Pre-adds the compose redis service as a database in the UI
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: 6379
+      RI_REDIS_ALIAS: role-management
+    ports:
+      - "${REDIS_UI_PORT:-5540}:5540"
+    volumes:
+      - redisinsight_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5540/api/health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - my-nestjs-app
+
+  # Catches every mail the app sends; inbox at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025" # SMTP for the host; the app uses mailpit:1025
+      - "${MAILPIT_UI_PORT:-8025}:8025" # web inbox
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - my-nestjs-app
+
+networks:
+  my-nestjs-app:
+    name: my-nestjs-app
+    driver: bridge
+    external: false
+
+# Volume names are fixed random 32-character base32 strings, so they stay the
+# same whatever the compose project is called
+volumes:
+  app_node_modules:
+    name: rpyoyg4xwmskrhixg7femyo3klvusmer
+    external: false
+  postgres_data:
+    name: yagmv3s62vynu2adokljn4sci6etilx3
+    external: false
+  redis_data:
+    name: 6wirmr53jdioockz2eftxlvuknnhnyol
+    external: false
+  redisinsight_data:
+    name: hcddwmull34e2s7fjyffjawtc4gewmwd
+    external: false

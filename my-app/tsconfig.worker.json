@@ -1,0 +1,9 @@
+{
+  // The worker container runs its own watch build. A separate outDir keeps its
+  // compiles from deleting the API container's dist/ (both mount the same folder).
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "./dist-worker",
+    "tsBuildInfoFile": "./tsconfig.worker.tsbuildinfo"
+  }
+}

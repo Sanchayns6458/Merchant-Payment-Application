@@ -1,0 +1,15 @@
+# Build context is the repo root; only my-app is copied into the image
+.agents
+.claude
+.docker
+compose.yml
+
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.git
+**/.env
+**/.env.*
+**/*.log
+**/.DS_Store
