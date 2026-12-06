@@ -244,6 +244,40 @@ describe('Auth (e2e)', () => {
       .expect(401);
   });
 
+  it('forbids a SALES user from listing users', async () => {
+    const token = await tokenFor('sam.sales@merchant-demo.test');
+
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect(res.body.status).toBe(false);
+  });
+
+  it('lets an ADMIN list users, without passwords', async () => {
+    const token = await tokenFor('admin@merchant-demo.test');
+
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/users')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(res.body.data).toHaveLength(2);
+    expect(res.body.data.some((u: object) => 'password' in u)).toBe(false);
+  });
+
+  it('applies a role change on the next request, without signing in again', async () => {
+    const token = await tokenFor('sam.sales@merchant-demo.test');
+    const listUsers = () =>
+      request(app.getHttpServer())
+        .get('/api/v1/users')
+        .set('Authorization', `Bearer ${token}`);
+
+    await listUsers().expect(403);
+    users.rows.get(SALES_ID)!.user.role = 'ADMIN';
+    await listUsers().expect(200);
+  });
+
   it('blocks the sixth sign-in attempt in a minute', async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       await login('admin@merchant-demo.test', 'nope').expect(401);

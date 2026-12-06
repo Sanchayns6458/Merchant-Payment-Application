@@ -35,6 +35,29 @@ export class ConstantMessageService {
       unauthorizedResponse: 'Missing, invalid or expired token',
       forbiddenResponse: 'Signed in, but the role lacks the permission',
     },
+    users: {
+      tag: 'Users',
+      listSummary: 'List users, one page at a time',
+      listOkResponse: 'One page of users, without passwords',
+      viewSummary: 'Get one user',
+      createSummary: 'Create a user',
+      updateSummary:
+        "Edit a user's name, contact number, status or role. Name and contact number need users.update, status needs users.status.manage, roleId needs users.role.manage; users.manage covers all three",
+      listed: 'Users fetched',
+      fetched: 'User fetched',
+      created: 'User created',
+      updated: 'User updated',
+      notFound: 'User not found',
+      emailTaken: 'Email already in use',
+      unknownRole: 'Unknown role',
+      ownRole: "You can't change your own role",
+      ownStatus: "You can't change your own status",
+      updateForbidden:
+        'Editing a name or contact number needs users.manage or users.update',
+      statusForbidden:
+        'Changing a status needs users.manage or users.status.manage',
+      roleForbidden: 'Changing a role needs users.manage or users.role.manage',
+    },
     roles: {
       tag: 'Roles',
       listSummary: 'List roles with permission and user counts',
