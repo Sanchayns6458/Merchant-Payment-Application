@@ -35,6 +35,16 @@ export class ConstantMessageService {
       unauthorizedResponse: 'Missing, invalid or expired token',
       forbiddenResponse: 'Signed in, but the role lacks the permission',
     },
+    permissions: {
+      tag: 'Permissions',
+      listSummary: 'List permissions',
+      viewSummary: 'Get one permission and the roles that have it',
+      updateSummary: "Rename a permission (the handle can't change)",
+      listed: 'Permissions fetched',
+      fetched: 'Permission fetched',
+      updated: 'Permission updated',
+      notFound: 'Permission not found',
+    },
     healthCheck: {
       tag: 'Health Check',
       success: 'success',
