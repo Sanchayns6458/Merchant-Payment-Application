@@ -96,6 +96,30 @@ export class ConstantMessageService {
       updated: 'Permission updated',
       notFound: 'Permission not found',
     },
+    mail: {
+      invitedSubject:
+        'You have been invited to the Merchant Payment Application Management System',
+      greeting: 'Hi',
+      invitedBody: 'An account has been created for you with the role',
+      invitedSignIn: 'Sign in with this email address at',
+      invitedPassword:
+        'Your administrator will give you your password separately. It is never sent by email.',
+      statusActivatedSubject:
+        'Your Merchant Payment Application Management System account is active again',
+      statusDeactivatedSubject:
+        'Your Merchant Payment Application Management System account has been deactivated',
+      statusActivatedBody:
+        'Your account has been reactivated. You can sign in again.',
+      statusDeactivatedBody:
+        'Your account has been deactivated, so you can no longer sign in. Contact your administrator if this is unexpected.',
+      roleChangedSubject:
+        'Your Merchant Payment Application Management System role has changed',
+      roleChangedBody: 'Your role has changed from',
+      roleChangedTo: 'to',
+      roleChangedNote:
+        'What you can see and do in the Merchant Payment Application Management System changes with it, starting with your next request.',
+      signature: 'Merchant Payment Application Management System',
+    },
     healthCheck: {
       tag: 'Health Check',
       success: 'success',

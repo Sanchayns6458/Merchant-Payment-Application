@@ -18,6 +18,8 @@ import {
 } from '../src/users/Users.repository.js';
 import { ConstantMessageService } from '../src/utils/ConstantMessage.service.js';
 import { TestGlobalsModule } from './support/TestGlobals.module.js';
+import { FakeNotificationsModule } from './support/FakeNotifications.module.js';
+import { NotificationsModule } from '../src/notifications/Notifications.module.js';
 import { configureApp } from '../src/config/configureApp.js';
 
 const { auth } = ConstantMessageService.messages;
@@ -107,6 +109,8 @@ describe('Auth (e2e)', () => {
         AuthModule,
       ],
     })
+      .overrideModule(NotificationsModule)
+      .useModule(FakeNotificationsModule)
       .overrideProvider(UsersRepository)
       .useValue(users)
       .overrideProvider(getRepositoryToken(User))

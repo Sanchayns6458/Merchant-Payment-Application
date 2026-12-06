@@ -56,10 +56,11 @@ describe('Roles, permissions and users (e2e, real database)', () => {
   };
 
   let signIn: Awaited<ReturnType<typeof createTestApp>>['signIn'];
+  let notifications: Awaited<ReturnType<typeof createTestApp>>['notifications'];
 
   beforeAll(async () => {
     await resetTestDatabase();
-    ({ app, dataSource, signIn } = await createTestApp());
+    ({ app, dataSource, signIn, notifications } = await createTestApp());
     admin = await signIn('admin@test.test', 'ADMIN');
     sales = await signIn('sales@test.test', 'SALES');
     reviewer = await signIn('reviewer@test.test', 'REVIEWER');
@@ -855,6 +856,79 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         });
         expect(example.message, route).not.toBe('success');
       }
+    });
+  });
+  describe('user emails', () => {
+    it('queues an invite when a user is created, and nothing for the password', async () => {
+      const res = await as(admin.token)
+        .post('/api/v1/users')
+        .send({
+          firstName: 'Ivy',
+          lastName: 'Invite',
+          email: 'ivy@test.test',
+          role: 'SALES',
+          password: 'a-long-enough-password',
+        })
+        .expect(201);
+      expect(notifications.for(res.body.data.id)).toEqual([
+        { name: 'invited', userId: res.body.data.id },
+      ]);
+    });
+
+    it('queues a status email only when the status really changes', async () => {
+      const target = await signIn('status-mail@test.test', 'SALES');
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'ACTIVE' })
+        .expect(200);
+
+      expect(notifications.for(target.id)).toEqual([
+        { name: 'status', userId: target.id, detail: 'INACTIVE' },
+        { name: 'status', userId: target.id, detail: 'ACTIVE' },
+      ]);
+    });
+
+    it('queues a role email with the old and new role, only when the role really changes', async () => {
+      const target = await signIn('role-mail@test.test', 'SALES');
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('REVIEWER') })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('REVIEWER') })
+        .expect(200);
+      await as(admin.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ roleId: await roleId('SALES'), firstName: 'Back' })
+        .expect(200);
+
+      expect(notifications.for(target.id)).toEqual([
+        { name: 'role', userId: target.id, detail: 'SALES->REVIEWER' },
+        { name: 'role', userId: target.id, detail: 'REVIEWER->SALES' },
+      ]);
+    });
+
+    it('queues nothing when the change is refused', async () => {
+      const target = await signIn('refused-mail@test.test', 'SALES');
+      await as(sales.token)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ status: 'INACTIVE' })
+        .expect(403);
+      await as(admin.token)
+        .patch(`/api/v1/users/${admin.id}`)
+        .send({ roleId: await roleId('SALES') })
+        .expect(400);
+      expect(notifications.for(target.id)).toEqual([]);
+      expect(notifications.for(admin.id)).toEqual([]);
     });
   });
 });

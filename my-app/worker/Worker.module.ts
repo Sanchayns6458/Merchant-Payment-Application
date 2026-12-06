@@ -7,6 +7,7 @@ import { databaseConfig } from '../src/config/database.config.js';
 import { type Env, envSchema } from '../src/config/env.validation.js';
 import { queueConfig } from '../src/config/queue.config.js';
 import { ConstantMessageService } from '../src/utils/ConstantMessage.service.js';
+import { UserMailModule } from './user-mail/UserMail.module.js';
 
 // Same config, database and Redis as the API, plus SMTP; no HTTP, no auth.
 // Global like AppModule, so every module here can inject ConstantMessageService.
@@ -34,6 +35,7 @@ import { ConstantMessageService } from '../src/utils/ConstantMessage.service.js'
         retry: false,
       }),
     }),
+    UserMailModule,
   ],
   providers: [ConstantMessageService],
   exports: [ConstantMessageService],
