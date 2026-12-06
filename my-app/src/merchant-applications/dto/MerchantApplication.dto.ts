@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { z } from 'zod';
 import { contactNumber } from '../../users/dto/User.dto.js';
+import { ConstantMessageService } from '../../utils/ConstantMessage.service.js';
 import { ApiResponseDto } from '../../utils/dto/ApiResponse.dto.js';
 import { PageMetaDto } from '../../utils/dto/PageMeta.dto.js';
 import {
@@ -38,6 +39,25 @@ export const updateApplicationSchema = z
   .partial()
   .refine((body) => Object.keys(body).length > 0, 'Send at least one field');
 export type UpdateApplicationDto = z.infer<typeof updateApplicationSchema>;
+
+export const assignReviewerSchema = z.strictObject({ reviewerId: z.uuid() });
+export type AssignReviewerDto = z.infer<typeof assignReviewerSchema>;
+
+export const decideApplicationSchema = z
+  .strictObject({
+    decision: z.enum(DecisionType),
+    note: z.string().trim().min(1).max(2000).optional(),
+  })
+  .refine(
+    (body) =>
+      body.decision === DecisionType.Approved || body.note !== undefined,
+    {
+      message:
+        ConstantMessageService.messages.merchantApplications.noteRequired,
+      path: ['note'],
+    },
+  );
+export type DecideApplicationDto = z.infer<typeof decideApplicationSchema>;
 
 export const listApplicationsQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),

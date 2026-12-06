@@ -22,6 +22,11 @@ import {
   FakeNotificationsModule,
   RecordingUserNotifications,
 } from './FakeNotifications.module.js';
+import { ApplicationJobsModule } from '../../src/merchant-applications/ApplicationJobs.module.js';
+import {
+  FakeApplicationJobsModule,
+  RecordingApplicationJobs,
+} from './FakeApplicationJobs.module.js';
 
 export const TEST_PASSWORD = 'test-only-password';
 export const testHasher = new PasswordHasher({ logN: 10 });
@@ -54,6 +59,8 @@ export async function createTestApp() {
   })
     .overrideModule(NotificationsModule)
     .useModule(FakeNotificationsModule)
+    .overrideModule(ApplicationJobsModule)
+    .useModule(FakeApplicationJobsModule)
     .overrideProvider(PasswordHasher)
     .useValue(testHasher)
     .compile();
@@ -80,5 +87,6 @@ export async function createTestApp() {
   };
 
   const notifications = app.get(RecordingUserNotifications);
-  return { app, dataSource, signIn, notifications };
+  const jobs = app.get(RecordingApplicationJobs);
+  return { app, dataSource, signIn, notifications, jobs };
 }
