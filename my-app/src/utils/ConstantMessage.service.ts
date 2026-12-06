@@ -70,6 +70,9 @@ export class ConstantMessageService {
       submitSummary:
         'Submit your application for review; the risk check runs in the background',
       assignSummary: 'Assign a reviewer to a submitted application',
+      decideSummary:
+        'Approve, reject or request more information on an application assigned to you',
+      auditSummary: "An application's audit trail, oldest first",
       listed: 'Applications fetched',
       fetched: 'Application fetched',
       created: 'Application created',
@@ -77,6 +80,8 @@ export class ConstantMessageService {
       deleted: 'Application deleted',
       submitted: 'Application submitted; the risk check runs in the background',
       reviewerAssigned: 'Reviewer assigned',
+      decided: 'Decision recorded',
+      auditListed: 'Audit trail fetched',
       notFound: 'Application not found',
       notEditable:
         'Only a draft or an application waiting for more information can be edited',
@@ -89,6 +94,11 @@ export class ConstantMessageService {
         'The reviewer must be an active user whose role grants applications.review',
       creatorCannotReview:
         "An application can't be reviewed by the person who created it",
+      notAssignedReviewer:
+        'Only the reviewer assigned to this application can record a decision',
+      invalidTransition:
+        'A decision can be recorded only while the application is in review',
+      noteRequired: 'A note is required to reject or request information',
       queueUnavailable:
         'The review queue is unavailable, so nothing was submitted. Try again shortly',
       noReadPermission:

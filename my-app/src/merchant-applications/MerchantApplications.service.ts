@@ -11,12 +11,15 @@ import { DataSource } from 'typeorm';
 import { AuditLogsService } from '../audit-logs/AuditLogs.service.js';
 import { PermissionPolicy } from '../auth/Permission.policy.js';
 import type { PermissionHandle } from '../permissions/permissionHandles.js';
+import { AuditLogsRepository } from '../audit-logs/AuditLogs.repository.js';
 import { UserStatus } from '../users/entities/User.entity.js';
 import { type AuthUser, UsersRepository } from '../users/Users.repository.js';
 import { ConstantMessageService } from '../utils/ConstantMessage.service.js';
+import type { AuditLogsQueryDto } from '../audit-logs/dto/AuditLog.dto.js';
 import type {
   AssignReviewerDto,
   CreateApplicationDto,
+  DecideApplicationDto,
   ListApplicationsQueryDto,
   UpdateApplicationDto,
 } from './dto/MerchantApplication.dto.js';
@@ -41,6 +44,7 @@ export class MerchantApplicationsService {
     private readonly dataSource: DataSource,
     private readonly authorization: AuthorizationService,
     private readonly audit: AuditLogsService,
+    private readonly auditLogsRepository: AuditLogsRepository,
     private readonly usersRepository: UsersRepository,
     private readonly jobs: ApplicationJobs,
     private readonly constantMessage: ConstantMessageService,
@@ -227,6 +231,63 @@ export class MerchantApplicationsService {
       });
     });
     return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  async decide(
+    actor: AuthUser,
+    id: string,
+    { decision, note }: DecideApplicationDto,
+  ) {
+    const scope = await this.scopeFor(actor, 'applications.view');
+    const application = await this.applicationsRepository.findInScope(
+      id,
+      scope,
+    );
+    if (!application) throw new NotFoundException(this.messages.notFound);
+    // applications.manage reaches this route, but only the assigned reviewer may decide
+    if (application.assignedReviewerId !== actor.id) {
+      throw new ForbiddenException(this.messages.notAssignedReviewer);
+    }
+    await this.dataSource.transaction(async (manager) => {
+      const decisionId = await this.applicationsRepository.decide(
+        manager,
+        id,
+        actor.id,
+        decision,
+        note ?? null,
+      );
+      if (!decisionId) {
+        throw new ConflictException(this.messages.invalidTransition);
+      }
+      await this.audit.record(manager, {
+        action: 'application.decided',
+        auditable: ['merchant_application', id],
+        actorId: actor.id,
+        metadata: {
+          decision,
+          fromStatus: ApplicationStatus.InReview,
+          note: note ?? null,
+        },
+      });
+      return decisionId;
+    });
+    return (await this.applicationsRepository.findInScope(id, 'all'))!;
+  }
+
+  // the trail outlives a deleted draft, so this doesn't require the application to exist
+  async auditTrail(id: string, query: AuditLogsQueryDto) {
+    const { items, total } = await this.auditLogsRepository.pageFor(
+      'merchant_application',
+      id,
+      query,
+    );
+    const meta = {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: Math.ceil(total / query.limit),
+    };
+    return { items, meta };
   }
 
   // The list and detail routes are open to every signed-in user; this decides what they see.

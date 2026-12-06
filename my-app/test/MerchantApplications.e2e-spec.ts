@@ -316,7 +316,9 @@ describe('Merchant applications (e2e, real database)', () => {
     });
   });
 
-  describe('assign a reviewer', () => {
+  describe('assign and decide', () => {
+    let secondReviewer: { id: string; token: string };
+
     const inReview = async (reviewerId: string | null) => {
       const id = await createAs(sales.token);
       await setColumns(id, {
@@ -329,6 +331,18 @@ describe('Merchant applications (e2e, real database)', () => {
     };
     const assign = (token: string, id: string, reviewerId: string) =>
       as(token).put(`${BASE}/${id}/reviewer`).send({ reviewerId });
+    const decide = (token: string, id: string, body: object) =>
+      as(token).post(`${BASE}/${id}/decisions`).send(body);
+    const decisionsFor = (id: string) =>
+      dataSource.query<{ decision: string; reviewer_id: string }[]>(
+        `SELECT "decision", "reviewer_id" FROM "application_decisions" WHERE "application_id" = $1`,
+        [id],
+      );
+
+    beforeAll(async () => {
+      secondReviewer = await signIn('second-reviewer@test.test', 'REVIEWER');
+    });
+
     it('assigns a reviewer whose role grants applications.review', async () => {
       const id = await createAs(sales.token);
       await setColumns(id, { status: 'SUBMITTED', submission_number: 1 });
@@ -389,6 +403,7 @@ describe('Merchant applications (e2e, real database)', () => {
       const adminOwn = await createAs(admin.token);
       await setColumns(adminOwn, { status: 'IN_REVIEW', submission_number: 1 });
       await assign(admin.token, adminOwn, admin.id).expect(400);
+      await decide(admin.token, adminOwn, { decision: 'APPROVED' }).expect(403);
     });
 
     it('refuses assignment before submit', async () => {
@@ -396,6 +411,293 @@ describe('Merchant applications (e2e, real database)', () => {
 
       const res = await assign(admin.token, id, reviewer.id).expect(409);
       expect(res.body.message).toBe(messages.notAssignable);
+    });
+
+    it('lets only the assigned reviewer decide', async () => {
+      const id = await inReview(reviewer.id);
+
+      await decide(secondReviewer.token, id, { decision: 'APPROVED' }).expect(
+        404,
+      );
+      const adminTry = await decide(admin.token, id, {
+        decision: 'APPROVED',
+      }).expect(403);
+      expect(adminTry.body.message).toBe(messages.notAssignedReviewer);
+      await decide(sales.token, id, { decision: 'APPROVED' }).expect(403);
+      expect(await decisionsFor(id)).toEqual([]);
+    });
+
+    it('approves only while IN_REVIEW', async () => {
+      const id = await inReview(reviewer.id);
+
+      const res = await decide(reviewer.token, id, {
+        decision: 'APPROVED',
+      }).expect(201);
+
+      expect(res.body.message).toBe(messages.decided);
+      expect(res.body.data.status).toBe('APPROVED');
+      const again = await decide(reviewer.token, id, {
+        decision: 'REJECTED',
+        note: 'Changed my mind',
+      }).expect(409);
+      expect(again.body.message).toBe(messages.invalidTransition);
+      expect(await decisionsFor(id)).toEqual([
+        { decision: 'APPROVED', reviewer_id: reviewer.id },
+      ]);
+      expect((await auditFor(id)).at(-1)).toMatchObject({
+        action: 'application.decided',
+        actor_id: reviewer.id,
+        metadata: { decision: 'APPROVED', fromStatus: 'IN_REVIEW' },
+      });
+    });
+
+    it('sends a request for info back to SALES to edit and resubmit', async () => {
+      const id = await inReview(reviewer.id);
+
+      await decide(reviewer.token, id, {
+        decision: 'INFO_REQUESTED',
+        note: 'Upload proof of address',
+      }).expect(201);
+
+      await as(sales.token)
+        .patch(`${BASE}/${id}`)
+        .send({ ownerPhone: '+1 555 0200' })
+        .expect(200);
+      const resubmitted = await as(sales.token)
+        .post(`${BASE}/${id}/submissions`)
+        .expect(202);
+      expect(resubmitted.body.data.submissionNumber).toBe(2);
+    });
+
+    it('requires a note to reject or request info', async () => {
+      const id = await inReview(reviewer.id);
+
+      await decide(reviewer.token, id, { decision: 'REJECTED' }).expect(400);
+      await decide(reviewer.token, id, {
+        decision: 'INFO_REQUESTED',
+        note: '   ',
+      }).expect(400);
+      expect(await decisionsFor(id)).toEqual([]);
+    });
+
+    it("fails the old reviewer's decision after a reassignment", async () => {
+      const id = await inReview(reviewer.id);
+      await assign(admin.token, id, secondReviewer.id).expect(200);
+
+      await decide(reviewer.token, id, { decision: 'APPROVED' }).expect(404);
+
+      expect(await decisionsFor(id)).toEqual([]);
+      await decide(secondReviewer.token, id, { decision: 'APPROVED' }).expect(
+        201,
+      );
+    });
+
+    it('returns the audit trail to ADMIN only, oldest first, with the email masked', async () => {
+      const id = await createAs(sales.token);
+      await as(sales.token)
+        .patch(`${BASE}/${id}`)
+        .send({ ownerEmail: 'new.owner@example.test' })
+        .expect(200);
+      await as(sales.token).post(`${BASE}/${id}/submissions`).expect(202);
+
+      const res = await as(admin.token)
+        .get(`${BASE}/${id}/audit-logs`)
+        .expect(200);
+
+      expect(res.body.message).toBe(messages.auditListed);
+      expect(
+        res.body.data.map((row: { action: string }) => row.action),
+      ).toEqual([
+        'application.created',
+        'application.updated',
+        'application.submitted',
+      ]);
+      expect(JSON.stringify(res.body.data)).not.toContain('new.owner@');
+      expect(res.body.data[1].metadata.changes.ownerEmail.to).toBe(
+        'n***@example.test',
+      );
+      expect(res.body.meta).toMatchObject({ total: 3 });
+      await as(sales.token).get(`${BASE}/${id}/audit-logs`).expect(403);
+      await as(reviewer.token).get(`${BASE}/${id}/audit-logs`).expect(403);
+    });
+  });
+
+  describe('permission combinations', () => {
+    let othersApplication: string;
+    let assignedToCaller: string;
+
+    // one application assigned to the caller and one that isn't, both IN_REVIEW
+    const prepare = async (callerId: string) => {
+      othersApplication = await createAs(otherSales.token);
+      assignedToCaller = await createAs(otherSales.token);
+      await setColumns(othersApplication, {
+        status: 'IN_REVIEW',
+        submission_number: 1,
+        assigned_reviewer_id: reviewer.id,
+      });
+      await setColumns(assignedToCaller, {
+        status: 'IN_REVIEW',
+        submission_number: 1,
+        assigned_reviewer_id: callerId,
+      });
+    };
+    const decide = (token: string, id: string) =>
+      as(token).post(`${BASE}/${id}/decisions`).send({ decision: 'APPROVED' });
+    const decisionCount = async (id: string) =>
+      (
+        await dataSource.query<{ count: number }[]>(
+          `SELECT count(*)::int AS "count" FROM "application_decisions" WHERE "application_id" = $1`,
+          [id],
+        )
+      )[0].count;
+    const listIds = async (token: string) =>
+      (await as(token).get(`${BASE}?limit=100`).expect(200)).body.data.map(
+        (row: { id: string }) => row.id,
+      ) as string[];
+
+    it('review + view_all: lists everything, opens and decides only what is assigned', async () => {
+      await roleWith('REVIEWER_LIST_ALL', [
+        'applications.review',
+        'applications.view_all',
+      ]);
+      const caller = await signIn('combo-1@test.test', 'REVIEWER_LIST_ALL');
+      await prepare(caller.id);
+
+      expect(await listIds(caller.token)).toEqual(
+        expect.arrayContaining([othersApplication, assignedToCaller]),
+      );
+      await as(caller.token).get(`${BASE}/${othersApplication}`).expect(404);
+      await as(caller.token).get(`${BASE}/${assignedToCaller}`).expect(200);
+
+      await decide(caller.token, othersApplication).expect(404);
+      expect(await decisionCount(othersApplication)).toBe(0);
+      await decide(caller.token, assignedToCaller).expect(201);
+    });
+
+    it('review + view_all + view: opens everything, still decides only what is assigned', async () => {
+      await roleWith('REVIEWER_READ_ALL', [
+        'applications.review',
+        'applications.view_all',
+        'applications.view',
+      ]);
+      const caller = await signIn('combo-2@test.test', 'REVIEWER_READ_ALL');
+      await prepare(caller.id);
+
+      const opened = await as(caller.token)
+        .get(`${BASE}/${othersApplication}`)
+        .expect(200);
+      expect(opened.body.data).toHaveProperty('decisions');
+
+      const refused = await decide(caller.token, othersApplication).expect(403);
+      expect(refused.body.message).toBe(messages.notAssignedReviewer);
+      expect(await decisionCount(othersApplication)).toBe(0);
+      await decide(caller.token, assignedToCaller).expect(201);
+    });
+
+    it("review + view_all + view: still can't write, assign or read the audit trail", async () => {
+      const caller = await signIn('combo-2b@test.test', 'REVIEWER_READ_ALL');
+      await prepare(caller.id);
+
+      await as(caller.token).post(BASE).send(validBody).expect(403);
+      await as(caller.token)
+        .patch(`${BASE}/${othersApplication}`)
+        .send({ businessName: 'x' })
+        .expect(403);
+      await as(caller.token)
+        .put(`${BASE}/${othersApplication}/reviewer`)
+        .send({ reviewerId: caller.id })
+        .expect(403);
+      await as(caller.token)
+        .get(`${BASE}/${othersApplication}/audit-logs`)
+        .expect(403);
+    });
+
+    it('request + review: sees own and assigned, decides only assigned, never reviews own', async () => {
+      await roleWith('SALES_AND_REVIEWER', [
+        'applications.request',
+        'applications.review',
+      ]);
+      const caller = await signIn('combo-3@test.test', 'SALES_AND_REVIEWER');
+      await prepare(caller.id);
+      const own = await createAs(caller.token);
+      await as(caller.token).post(`${BASE}/${own}/submissions`).expect(202);
+
+      const visible = await listIds(caller.token);
+      expect(visible).toEqual(expect.arrayContaining([own, assignedToCaller]));
+      expect(visible).not.toContain(othersApplication);
+
+      await decide(caller.token, othersApplication).expect(404);
+      await decide(caller.token, assignedToCaller).expect(201);
+
+      await as(caller.token)
+        .put(`${BASE}/${own}/reviewer`)
+        .send({ reviewerId: caller.id })
+        .expect(403);
+      const ownReview = await as(admin.token)
+        .put(`${BASE}/${own}/reviewer`)
+        .send({ reviewerId: caller.id })
+        .expect(400);
+      expect(ownReview.body.message).toBe(messages.creatorCannotReview);
+    });
+
+    it('applications.manage: passes every permission check, but the row rules still apply', async () => {
+      await roleWith('APPLICATION_MANAGER', ['applications.manage']);
+      const caller = await signIn('combo-4@test.test', 'APPLICATION_MANAGER');
+      await prepare(caller.id);
+      const othersDraft = await createAs(otherSales.token);
+
+      expect(await listIds(caller.token)).toEqual(
+        expect.arrayContaining([othersApplication, othersDraft]),
+      );
+      await as(caller.token).get(`${BASE}/${othersDraft}`).expect(200);
+      await createAs(caller.token);
+
+      // only the creator edits, only the assigned reviewer decides
+      await as(caller.token)
+        .patch(`${BASE}/${othersDraft}`)
+        .send({ businessName: 'x' })
+        .expect(404);
+      const refused = await decide(caller.token, othersApplication).expect(403);
+      expect(refused.body.message).toBe(messages.notAssignedReviewer);
+      expect(await decisionCount(othersApplication)).toBe(0);
+      await as(caller.token)
+        .get(`${BASE}/${othersApplication}/audit-logs`)
+        .expect(403);
+    });
+
+    it("applications.manage: can assign itself to someone else's application and then decide it", async () => {
+      const caller = await signIn('combo-5@test.test', 'APPLICATION_MANAGER');
+      await prepare(caller.id);
+
+      await as(caller.token)
+        .put(`${BASE}/${othersApplication}/reviewer`)
+        .send({ reviewerId: caller.id })
+        .expect(200);
+      await decide(caller.token, othersApplication).expect(201);
+
+      const actions = (await auditFor(othersApplication)).map(
+        (row) => `${row.action}:${row.actor_id === caller.id}`,
+      );
+      expect(actions.slice(-2)).toEqual([
+        'application.reviewer_assigned:true',
+        'application.decided:true',
+      ]);
+    });
+
+    it("review + assign.reviewer: can assign itself to someone else's application and then decide it", async () => {
+      await roleWith('REVIEWER_AND_ASSIGNER', [
+        'applications.review',
+        'applications.assign.reviewer',
+      ]);
+      const caller = await signIn('combo-6@test.test', 'REVIEWER_AND_ASSIGNER');
+      await prepare(caller.id);
+
+      await decide(caller.token, othersApplication).expect(404);
+      await as(caller.token)
+        .put(`${BASE}/${othersApplication}/reviewer`)
+        .send({ reviewerId: caller.id })
+        .expect(200);
+      await decide(caller.token, othersApplication).expect(201);
     });
   });
 
