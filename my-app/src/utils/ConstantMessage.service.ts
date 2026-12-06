@@ -20,6 +20,21 @@ export class ConstantMessageService {
       internalServerError: 'Internal server error',
       internalServerErrorResponse: 'Unexpected server error',
     },
+    auth: {
+      tag: 'Auth',
+      loginSummary: 'Sign in with email and password',
+      loginOkResponse: 'Signed in. Send data.accessToken as a Bearer token.',
+      loginSuccess: 'Login successful',
+      invalidCredentials: 'Invalid email or password',
+      tooManyAttempts: 'Too many sign-in attempts. Try again in a minute.',
+      invalidBodyResponse: 'The request body failed validation',
+      tooManyAttemptsResponse:
+        'Too many sign-in attempts. Retry after the seconds in Retry-After.',
+      meSummary: 'Get the signed-in user',
+      meOkResponse: 'The signed-in user with role and permissions',
+      unauthorizedResponse: 'Missing, invalid or expired token',
+      forbiddenResponse: 'Signed in, but the role lacks the permission',
+    },
     healthCheck: {
       tag: 'Health Check',
       success: 'success',
