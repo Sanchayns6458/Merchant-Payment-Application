@@ -76,7 +76,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
       const adminRole = res.body.data.find(
         (r: { name: string }) => r.name === 'ADMIN',
       );
-      expect(adminRole).toMatchObject({ permissionCount: 9, userCount: 1 });
+      expect(adminRole).toMatchObject({ permissionCount: 5, userCount: 1 });
 
       await as(sales.token).get('/api/v1/roles').expect(403);
       await as(reviewer.token).get('/api/v1/roles').expect(403);
@@ -87,13 +87,13 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         .post('/api/v1/roles')
         .send({
           name: 'COMPLIANCE',
-          permissions: ['applications.read', 'audit_logs.read'],
+          permissions: ['applications.view', 'audit_logs.view_all'],
         })
         .expect(201);
       expect(res.body.message).toBe(roles.created);
       expect(
         res.body.data.permissions.map((p: { handle: string }) => p.handle),
-      ).toEqual(['applications.read', 'audit_logs.read']);
+      ).toEqual(['applications.view', 'audit_logs.view_all']);
 
       const duplicate = await as(admin.token)
         .post('/api/v1/roles')
@@ -289,6 +289,18 @@ describe('Roles, permissions and users (e2e, real database)', () => {
   });
 
   describe('permissions', () => {
+    it('seeds each built-in role with its application permissions', async () => {
+      const me = async (token: string) =>
+        (await as(token).get('/api/v1/auth/me').expect(200)).body.data
+          .permissions as string[];
+
+      expect(await me(sales.token)).toEqual(['applications.request']);
+      expect(await me(reviewer.token)).toEqual(['applications.review']);
+      expect(await me(admin.token)).toEqual(
+        expect.arrayContaining(['applications.manage', 'audit_logs.view_all']),
+      );
+    });
+
     it('lists permissions and shows which roles hold one', async () => {
       const list = await as(admin.token).get('/api/v1/permissions').expect(200);
       const handles = list.body.data.map((p: { handle: string }) => p.handle);
@@ -296,7 +308,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         expect.arrayContaining([
           'roles.manage',
           'users.status.manage',
-          'applications.read',
+          'applications.request',
         ]),
       );
 
@@ -321,7 +333,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
     it('renames a permission but never changes its handle', async () => {
       const list = await as(admin.token).get('/api/v1/permissions').expect(200);
       const auditRead = list.body.data.find(
-        (p: { handle: string }) => p.handle === 'audit_logs.read',
+        (p: { handle: string }) => p.handle === 'audit_logs.view_all',
       );
 
       const renamed = await as(admin.token)
@@ -329,7 +341,7 @@ describe('Roles, permissions and users (e2e, real database)', () => {
         .send({ name: 'Read the audit trail' })
         .expect(200);
       expect(renamed.body.data).toMatchObject({
-        handle: 'audit_logs.read',
+        handle: 'audit_logs.view_all',
         name: 'Read the audit trail',
       });
 

@@ -14,6 +14,7 @@ import { NotificationsModule } from '../../src/notifications/Notifications.modul
 import { PermissionsModule } from '../../src/permissions/Permissions.module.js';
 import { RolesModule } from '../../src/roles/Roles.module.js';
 import { UsersModule } from '../../src/users/Users.module.js';
+import { MerchantApplicationsModule } from '../../src/merchant-applications/MerchantApplications.module.js';
 import { configureApp } from '../../src/config/configureApp.js';
 import { testDatabaseUrl } from './testDatabase.js';
 import { TestGlobalsModule } from './TestGlobals.module.js';
@@ -21,6 +22,11 @@ import {
   FakeNotificationsModule,
   RecordingUserNotifications,
 } from './FakeNotifications.module.js';
+import { ApplicationJobsModule } from '../../src/merchant-applications/ApplicationJobs.module.js';
+import {
+  FakeApplicationJobsModule,
+  RecordingApplicationJobs,
+} from './FakeApplicationJobs.module.js';
 
 export const TEST_PASSWORD = 'test-only-password';
 export const testHasher = new PasswordHasher({ logN: 10 });
@@ -48,10 +54,13 @@ export async function createTestApp() {
       RolesModule,
       UsersModule,
       AuthModule,
+      MerchantApplicationsModule,
     ],
   })
     .overrideModule(NotificationsModule)
     .useModule(FakeNotificationsModule)
+    .overrideModule(ApplicationJobsModule)
+    .useModule(FakeApplicationJobsModule)
     .overrideProvider(PasswordHasher)
     .useValue(testHasher)
     .compile();
@@ -78,5 +87,6 @@ export async function createTestApp() {
   };
 
   const notifications = app.get(RecordingUserNotifications);
-  return { app, dataSource, signIn, notifications };
+  const jobs = app.get(RecordingApplicationJobs);
+  return { app, dataSource, signIn, notifications, jobs };
 }
