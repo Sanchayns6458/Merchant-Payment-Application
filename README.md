@@ -41,8 +41,8 @@ Node.js and Yarn are not needed on your machine; they run inside the container.
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/Sanchayns6458/nest-app.git
-   cd nest-app
+   git clone https://github.com/Sanchayns6458/Merchant-Payment-Application.git
+   cd Merchant-Payment-Application
    ```
 
 2. **Create the env file**
@@ -51,7 +51,7 @@ Node.js and Yarn are not needed on your machine; they run inside the container.
    cp my-app/.env.example my-app/.env
    ```
 
-   Open `my-app/.env` and set `DB_PASSWORD` (use the same value inside `DATABASE_URL`) and `JWT_SECRET` (`openssl rand -base64 32`). `my-app/.env` is git-ignored; never commit it.
+   Open `my-app/.env` and set `DB_PASSWORD` (use the same value inside `DATABASE_URL`), `JWT_SECRET` (`openssl rand -base64 32`) and `SEED_USER_PASSWORD`. `my-app/.env` is git-ignored; never commit it.
 
 3. **Start everything**
 
@@ -61,7 +61,18 @@ Node.js and Yarn are not needed on your machine; they run inside the container.
 
    This builds the image, starts all containers and keeps the logs in your terminal. The first run takes a few minutes. The app is ready when you see `Nest application successfully started`.
 
-4. **Open the app**
+4. **Create the tables and the demo users**
+
+   From another terminal, once the app is up:
+
+   ```bash
+   bash app-cli.sh yarn migration:run
+   bash app-cli.sh yarn seed
+   ```
+
+   The seeder adds the permissions, the grants for `ADMIN`, `REVIEWER` and `SALES`, and five fictional users who all sign in with `SEED_USER_PASSWORD`: `admin@merchant-demo.test`, `rita.reviewer@merchant-demo.test`, `ravi.reviewer@merchant-demo.test`, `sam.sales@merchant-demo.test` and `sita.sales@merchant-demo.test`. Running it again changes nothing. It never adds the demo users when `APP_ENV` is `production`.
+
+5. **Open the app**
 
    | Service | Address |
    |---|---|

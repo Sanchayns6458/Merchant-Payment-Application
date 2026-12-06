@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { tap } from 'rxjs';
+import type { AuthUser } from '../users/Users.repository.js';
 
 // One line per handled request. Bodies, headers and tokens are never logged.
 // Requests stopped by a guard (401/403/429) never reach interceptors, so they don't show up here.
@@ -17,7 +18,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler) {
     const http = context.switchToHttp();
-    const req = http.getRequest<Request & { user?: { id: string } | null }>();
+    const req = http.getRequest<Request & { user?: AuthUser | null }>();
     const startedAt = performance.now();
     const line = (status: number) =>
       `${req.method} ${req.path} ${status} ${Math.round(performance.now() - startedAt)}ms`;
